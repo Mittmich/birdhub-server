@@ -11,4 +11,6 @@ nginx/.htpasswd
 mb-db/*
 !mb-db/.gitkeep
 .env
-playground/*backups/
+playground/*
+backups/
+session_secret

@@ -20,6 +20,8 @@ services:
     environment:
       - database_url=sqlite:////app/db/sql_app.db
       - upload_folder=/app/uploads
+      - htpasswd_file=/app/htpasswd
+      - session_secret_file=/app/db/session_secret
     restart: unless-stopped
     # Only reachable from the instance itself (health check); clients go through nginx.
     ports:
@@ -27,6 +29,8 @@ services:
     volumes:
       - ./uploads:/app/uploads
       - ./db:/app/db
+      # The users and passwords; restart this container after changing them.
+      - ./nginx/.htpasswd:/app/htpasswd:ro
     networks:
       - birdhub-network
     command: bash -c "cd /app && alembic upgrade head && uvicorn app.main:app --port 9000 --host 0.0.0.0"

@@ -1,55 +1,97 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Birdhub</title>
+    <title>Detections · BirdHub</title>
     <!--#include virtual="/include_bootstrap.html" -->
 </head>
-<body style="overflow: auto; ">
-  <!--#include virtual="/navigation.html" -->
-        <div class="container" style="padding-top:60px;">
-            <table class="table table-striped">
-                <thead>
-                    <tr>
-                        <th scope="col">ID</th>
-                        <th scope="col">Class</th>
-                        <th scope="col">Confidence</th>
-                        <th scope="col">Time</th>
-                    </tr>
-                </thead>
-                <tbody>
-                </tbody>
-            </table>
-</body>
-<!-- fetch recordings -->
-<script>
-    $(document).ready(function() {
-        $.ajax({
-            url: "/api/detections",
-            type: "GET",
-            xhrFields: {
-                withCredentials: true
-            },
-            success: function(response) {
-                // clear table
-                $("tbody").empty();
-                // add to table
-                response.forEach((detection, index) => {
-                    $("tbody").append(`
-                        <tr>
-                            <th scope="row">${index + 1}</th>
-                            <td>${detection.detected_class}</td>
-                            <td>${detection.confidence}</td>
-                            <td>${detection.detection_timestamp}</td>
-                        </tr>
-                    `);
-                });
-            },
-            error: function(error) {
-                console.log(`Error ${error}`);
+
+<body>
+    <!--#include virtual="/navigation.html" -->
+    <main class="container bh-page">
+        <div class="bh-page-head">
+            <div>
+                <h1>Detections</h1>
+                <p id="summary">Loading…</p>
+            </div>
+            <div class="bh-segmented" role="group" aria-label="Time range" id="range">
+                <button type="button" data-days="1" aria-pressed="false">Today</button>
+                <button type="button" data-days="7" aria-pressed="true">7 days</button>
+                <button type="button" data-days="30" aria-pressed="false">30 days</button>
+                <button type="button" data-days="0" aria-pressed="false">All</button>
+            </div>
+        </div>
+        <section class="bh-card bh-table-card">
+            <div class="bh-table-scroll">
+                <table class="bh-table">
+                    <thead>
+                        <tr><th>Time</th><th>Bird</th><th class="num">Confidence</th></tr>
+                    </thead>
+                    <tbody id="rows"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+    <script>
+        const rows = document.getElementById("rows");
+        const summary = document.getElementById("summary");
+
+        function rangeStart(days) {
+            if (!days) return null;
+            const start = new Date();
+            start.setHours(0, 0, 0, 0);
+            start.setDate(start.getDate() - (days - 1));
+            return start;
+        }
+
+        function cell(text, className) {
+            const td = document.createElement("td");
+            if (className) td.className = className;
+            td.textContent = text;
+            return td;
+        }
+
+        async function load(days) {
+            const start = rangeStart(days);
+            const query = start ? `?start=${bhLocalTime(start)}&end=${bhLocalTime(new Date(Date.now() + 864e5))}` : "";
+            let detections;
+            try {
+                detections = await bhJson(`/api/detections/${query}`);
+            } catch (error) {
+                if (error.message !== "signed out") summary.textContent = "Could not load detections.";
+                return;
             }
+            detections.sort((a, b) => b.detection_timestamp.localeCompare(a.detection_timestamp));
+            const label = { 1: "today", 7: "in the last 7 days", 30: "in the last 30 days", 0: "in total" }[days];
+            summary.textContent = `${detections.length} ${detections.length === 1 ? "detection" : "detections"} ${label}.`;
+            if (detections.length === 0) {
+                rows.innerHTML = '<tr><td colspan="3" class="bh-empty">No detections in this period.</td></tr>';
+                return;
+            }
+            rows.replaceChildren(...detections.map(d => {
+                const row = document.createElement("tr");
+                row.append(cell(bhFormatDateTime(new Date(d.detection_timestamp))));
+                const bird = cell("");
+                const pill = document.createElement("span");
+                pill.className = "bh-pill";
+                pill.dataset.class = d.detected_class;
+                pill.textContent = d.detected_class;
+                bird.append(pill);
+                row.append(bird, cell(`${Math.round(d.confidence * 100)} %`, "num"));
+                return row;
+            }));
+        }
+
+        document.querySelectorAll("#range button").forEach(button => {
+            button.addEventListener("click", () => {
+                document.querySelectorAll("#range button").forEach(b => b.setAttribute("aria-pressed", String(b === button)));
+                load(Number(button.dataset.days));
+            });
         });
-    });
-</script>
+        load(7);
+    </script>
+</body>
+
 </html>

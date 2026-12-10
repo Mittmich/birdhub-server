@@ -1,192 +1,139 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Birdhub</title>
+    <title>Recordings · BirdHub</title>
     <!--#include virtual="/include_bootstrap.html" -->
 </head>
-<body style="overflow: auto; ">
-  <!--#include virtual="/navigation.html" -->
-  <!-- add filters -->
-  <div class="container" style="padding-top:60px;">
-    <div class="dropdown" style="margin-top: 15px;margin-bottom: 15px;">
-      <button class="btn btn-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-        Today
-      </button>
-      <ul class="dropdown-menu">
-        <li><a class="dropdown-item active" href="#">Today</a></li>
-        <li><a class="dropdown-item" href="#">Last week</a></li>
-        <li><a class="dropdown-item" href="#">Last month</a></li>
-        <li><a class="dropdown-item" href="#">All time</a></li>
-      </ul>
+
+<body>
+    <!--#include virtual="/navigation.html" -->
+    <main class="container bh-page">
+        <div class="bh-page-head">
+            <div>
+                <h1>Recordings</h1>
+                <p id="summary">Loading…</p>
+            </div>
+            <div class="bh-segmented" role="group" aria-label="Time range" id="range">
+                <button type="button" data-days="1" aria-pressed="true">Today</button>
+                <button type="button" data-days="7" aria-pressed="false">7 days</button>
+                <button type="button" data-days="30" aria-pressed="false">30 days</button>
+                <button type="button" data-days="0" aria-pressed="false">All</button>
+            </div>
+        </div>
+        <section class="bh-card bh-table-card">
+            <div class="bh-table-scroll">
+                <table class="bh-table">
+                    <thead>
+                        <tr><th>Started</th><th>Ended</th><th class="num">Length</th><th><span class="visually-hidden">Video</span></th></tr>
+                    </thead>
+                    <tbody id="rows"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <div class="modal fade" id="player" tabindex="-1" aria-labelledby="player-title" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="player-title">Recording</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <video id="video" controls playsinline preload="metadata"></video>
+                </div>
+            </div>
+        </div>
     </div>
-      <table class="table table-striped">
-          <thead>
-              <tr>
-                  <th scope="col">ID</th>
-                  <th scope="col">Recording Start</th>
-                  <th scope="col">Recording End</th>
-                  <th scope="col">Duration [s]</th>
-                  <th scope="col">Recording link</th>
-              </tr>
-          </thead>
-          <tbody>
-          </tbody>
-      </table>
-  </div>
-<!-- Modal -->
-<div class="modal fade modal-lg" id="exampleModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-labelledby="staticBackdropLabel" aria-hidden="true">
-  <div class="modal-dialog">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h1 class="modal-title fs-5" id="staticBackdropLabel">Recording</h1>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-      </div>
-      <div class="modal-body container">
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-      </div>
-    </div>
-  </div>
-</div>
+
+    <script>
+        const rows = document.getElementById("rows");
+        const summary = document.getElementById("summary");
+        const video = document.getElementById("video");
+        const player = new bootstrap.Modal(document.getElementById("player"));
+        document.getElementById("player").addEventListener("hidden.bs.modal", () => {
+            video.pause();
+            video.removeAttribute("src");
+            video.load();
+        });
+
+        function rangeStart(days) {
+            if (!days) return null;
+            const start = new Date();
+            start.setHours(0, 0, 0, 0);
+            start.setDate(start.getDate() - (days - 1));
+            return start;
+        }
+
+        function formatLength(seconds) {
+            const s = Math.round(seconds);
+            return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
+        }
+
+        function cell(text, className) {
+            const td = document.createElement("td");
+            if (className) td.className = className;
+            td.textContent = text;
+            return td;
+        }
+
+        function play(recording, started) {
+            // Files are stored as /app/uploads/<name>; nginx serves them at /uploads/.
+            video.src = `/uploads/${recording.recording_file_path.split("/").pop()}`;
+            document.getElementById("player-title").textContent = `Recording · ${bhFormatDateTime(started)}`;
+            player.show();
+            video.play().catch(() => {});
+        }
+
+        async function load(days) {
+            const start = rangeStart(days);
+            let recordings;
+            try {
+                recordings = await bhJson(`/api/recordings/${start ? `?start_time=${bhLocalTime(start)}` : ""}`);
+            } catch (error) {
+                if (error.message !== "signed out") summary.textContent = "Could not load recordings.";
+                return;
+            }
+            recordings.sort((a, b) => b.recording_timestamp.localeCompare(a.recording_timestamp));
+            const label = { 1: "today", 7: "in the last 7 days", 30: "in the last 30 days", 0: "in total" }[days];
+            summary.textContent = `${recordings.length} ${recordings.length === 1 ? "recording" : "recordings"} ${label}.`;
+            if (recordings.length === 0) {
+                rows.innerHTML = '<tr><td colspan="4" class="bh-empty">No recordings in this period.</td></tr>';
+                return;
+            }
+            rows.replaceChildren(...recordings.map(recording => {
+                const started = new Date(recording.recording_timestamp);
+                const ended = new Date(recording.recording_end_timestamp);
+                const row = document.createElement("tr");
+                row.append(
+                    cell(bhFormatDateTime(started)),
+                    cell(ended.toLocaleTimeString([], { timeStyle: "short" }), "muted"),
+                    cell(formatLength((ended - started) / 1000), "num"),
+                );
+                const action = cell("", "text-end");
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className = "btn btn-primary btn-sm";
+                button.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" style="margin: -2px 6px 0 0"><path d="M2 1.2v9.6L10.5 6z" fill="currentColor"/></svg>Play';
+                button.setAttribute("aria-label", `Play the recording from ${bhFormatDateTime(started)}`);
+                button.addEventListener("click", () => play(recording, started));
+                action.append(button);
+                row.append(action);
+                return row;
+            }));
+        }
+
+        document.querySelectorAll("#range button").forEach(button => {
+            button.addEventListener("click", () => {
+                document.querySelectorAll("#range button").forEach(b => b.setAttribute("aria-pressed", String(b === button)));
+                load(Number(button.dataset.days));
+            });
+        });
+        load(1);
+    </script>
 </body>
-<!-- fetch recordings -->
-<script>
-  // define functions that adds link to modal using jquery
-  function addLinkToModal(ref_element) {
-    // get modal
-    const modal = $("#exampleModal");
-    // get modal body
-    const modalBody = modal.find(".modal-body");
-    // clear modal body
-    modalBody.empty();
-    // get link
-    var link = ref_element.getAttribute("href");
-    // reformat link to split /app
-    link = link.split('/app').join('');
-    // add link inside a video tag for mp4
-    // get width of modal content
-    const modalContent = modal.find(".modal-header");
-    var width = modalContent.outerWidth()
-    console.log(width);
-    modalBody.append(`
-     <div style="margin: 0 auto;text-align: center;">
-      <video width='90%' controls id="recordingVideo">
-      <source src="${link}" type="video/mp4">
-      Your browser does not support the video tag.
-      </video>
-      </div>
-      `)
-  }
 
-  function getDateString(time_frame) {
-    if (time_frame === "today"){
-      var d = new Date()
-      d.setHours(0,0,0,0);
-      return d.toISOString();
-    }
-    if (time_frame === "last_week"){
-      var d = new Date()
-      d.setDate(d.getDate() - 7);
-      d.setHours(0,0,0,0);
-      return d.toISOString();
-    }
-    if (time_frame === "last_month"){
-      var d = new Date()
-      d.setMonth(d.getMonth() - 1);
-      d.setHours(0,0,0,0);
-      return d.toISOString();
-    }
-  }
-
-  $(document).ready(function() {
-      $.ajax({
-          // default is start_time query parameter is todays time stamp from midnight
-          url: "/api/recordings/" + "?start_time=" + getDateString('today'),
-          type: "GET",
-          xhrFields: {
-              withCredentials: true
-          },
-          success: function(response) {
-            // clear table
-            $("tbody").empty();
-            // add to table
-            console.log(response);
-            response.forEach((recording, index) => {
-              // create datetime objects
-              recording.recording_timestamp = new Date(recording.recording_timestamp);
-              recording.recording_end_timestamp = new Date(recording.recording_end_timestamp);
-              // add to table
-                $("tbody").append(`
-                    <tr>
-                        <th scope="row">${index + 1}</th>
-                        <td>${recording.recording_timestamp.toLocaleString()}</td>
-                        <td>${recording.recording_end_timestamp.toLocaleString()}</td>
-                        <td>${(recording.recording_end_timestamp - recording.recording_timestamp)/1000}</td>
-                        <td><button type="button" class="btn btn-primary" data-bs-toggle="modal" href="${recording.recording_file_path}" data-bs-target="#exampleModal" onclick="addLinkToModal(this)">Video</a></td>
-                    </tr>
-                `);
-            });
-          },
-          error: function(error) {
-              console.log(`Error ${error}`);
-          }
-      });
-  });
-  // add event listener to dropdown to reload recordings
-  $(".dropdown-item").click(function() {
-    // get text of dropdown item
-    var text = $(this).text();
-    // get url
-    var url = "/api/recordings/";
-    if (text == "Today") {
-      url += "?start_time=" + getDateString('today');
-    } else if (text == "Last week") {
-      url += "?start_time=" + getDateString('last_week');
-    } else if (text == "Last month") {
-      url += "?strat_time=" + getDateString('last_month');
-    } else if (text == "All time") {
-      url = url
-    }
-    // set clicked element active
-    $(".dropdown-item").removeClass("active");
-    $(this).addClass("active");
-    // update button text of dropdown button
-    $(".dropdown-toggle.btn-secondary").text(text);
-    // make ajax request
-    $.ajax({
-          url: url,
-          type: "GET",
-          xhrFields: {
-              withCredentials: true
-          },
-          success: function(response) {
-            // clear table
-            $("tbody").empty();
-            // add to table
-            console.log(response);
-            response.forEach((recording, index) => {
-              // create datetime objects
-              recording.recording_timestamp = new Date(recording.recording_timestamp);
-              recording.recording_end_timestamp = new Date(recording.recording_end_timestamp);
-              // add to table
-                $("tbody").append(`
-                    <tr>
-                        <th scope="row">${index + 1}</th>
-                        <td>${recording.recording_timestamp.toLocaleString()}</td>
-                        <td>${recording.recording_end_timestamp.toLocaleString()}</td>
-                        <td>${(recording.recording_end_timestamp - recording.recording_timestamp)/1000}</td>
-                        <td><button type="button" class="btn btn-primary" data-bs-toggle="modal" href="${recording.recording_file_path}" data-bs-target="#exampleModal" onclick="addLinkToModal(this)">Video</a></td>
-                    </tr>
-                `);
-            });
-          },
-          error: function(error) {
-              console.log(`Error ${error}`);
-          }
-      });
-  });
-</script>
 </html>

@@ -6,3 +6,6 @@ alembic
 python-dotenv
 pytest
 python-multipart
+passlib==1.7.4
+# passlib reads the version of newer bcrypt releases wrongly
+bcrypt==4.0.1

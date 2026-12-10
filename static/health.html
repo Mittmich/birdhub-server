@@ -4,16 +4,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Birdhub · Pi health</title>
+    <title>Pi health · BirdHub</title>
     <!--#include virtual="/include_bootstrap.html" -->
     <script src="/health.js"></script>
     <style>
         .viz-root {
-            --surface-1: #ffffff;
-            --text-primary: #191919;
-            --text-secondary: #666666;
-            --grid: #e6e6e6;
-            --series-1: #257de0;
+            --surface-1: var(--bh-surface);
+            --text-primary: var(--bh-ink);
+            --text-secondary: var(--bh-ink-2);
+            --grid: var(--bh-line);
+            --series-1: var(--bh-primary);
             --status-good: #0aac23;
             --status-warning: #fbb315;
             --status-critical: #dc3c3d;
@@ -27,8 +27,9 @@
             padding: 16px 20px;
             border: 1px solid var(--grid);
             border-left: 8px solid var(--tone);
-            border-radius: 8px;
+            border-radius: var(--bh-radius);
             background: var(--surface-1);
+            box-shadow: var(--bh-shadow);
         }
         [data-tone="good"] { --tone: var(--status-good); }
         [data-tone="warning"] { --tone: var(--status-warning); }
@@ -58,14 +59,14 @@
             display: inline-flex; align-items: center; justify-content: center;
         }
         #health-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
-        .health-tile { border: 1px solid var(--grid); border-radius: 8px; padding: 10px 14px; background: var(--surface-1); }
+        .health-tile { border: 1px solid var(--grid); border-radius: 12px; padding: 12px 16px; background: var(--surface-1); }
         .tile-label { color: var(--text-secondary); font-size: 0.85rem; }
-        .tile-value { font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-        .controls { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin: 24px 0 8px; }
-        #health-range button[aria-pressed="true"] { background: var(--text-primary); color: var(--surface-1); }
+        .tile-value { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+        .controls { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; margin: 32px 0 12px; }
+        .controls h2 { margin: 0; }
         .chart-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
-        .chart-cell { position: relative; border: 1px solid var(--grid); border-radius: 8px; padding: 12px; background: var(--surface-1); }
-        .chart-title { font-size: 1rem; font-weight: 600; margin: 0 0 4px; }
+        .chart-cell { position: relative; border: 1px solid var(--grid); border-radius: var(--bh-radius); padding: 16px 20px; background: var(--surface-1); box-shadow: var(--bh-shadow); }
+        .chart-title { font-size: 1rem; font-weight: 700; margin: 0 0 4px; }
         .chart-empty { color: var(--text-secondary); margin: 40px 0; text-align: center; }
         .health-chart { width: 100%; height: auto; display: block; }
         .health-chart .grid line { stroke: var(--grid); }
@@ -78,18 +79,23 @@
         .health-chart .reference-label { fill: var(--text-secondary); font-size: 11px; paint-order: stroke; stroke: var(--surface-1); stroke-width: 4px; stroke-linejoin: round; }
         .health-chart .crosshair { stroke: var(--text-secondary); stroke-width: 1; }
         .health-tooltip {
-            position: absolute; pointer-events: none; padding: 6px 8px; border-radius: 4px;
-            background: rgba(25, 25, 25, 0.9); color: #fff; font-size: 12px; white-space: nowrap; transition: opacity 0.1s;
+            position: absolute; pointer-events: none; padding: 6px 10px; border-radius: 8px;
+            background: var(--bh-ink); color: #fff; font-size: 12px; white-space: nowrap; transition: opacity 0.1s;
         }
         tr[data-event="error"] td:nth-child(2), tr[data-event="bottleneck"] td:nth-child(2) { font-weight: 600; }
     </style>
 </head>
 
-<body style="overflow: auto;">
+<body>
     <!--#include virtual="/navigation.html" -->
-    <div class="container viz-root" style="margin-top: 20px; padding-top: 60px; padding-bottom: 40px;">
-        <h1 class="h3 mb-3">Pi health</h1>
-        <div id="health-error" class="alert alert-danger" hidden></div>
+    <main class="container viz-root bh-page">
+        <div class="bh-page-head">
+            <div>
+                <h1>Pi health</h1>
+                <p>Whether pigeonator is running, and how the Raspberry Pi is coping.</p>
+            </div>
+        </div>
+        <div id="health-error" class="bh-alert bh-alert-error mb-3" role="alert" hidden></div>
 
         <section id="health-status" data-tone="neutral" aria-live="polite">
             <div id="health-icon" aria-hidden="true">?</div>
@@ -101,15 +107,16 @@
             </div>
         </section>
 
-        <h2 class="h5 mt-4">Latest readings</h2>
+        <h2 class="bh-section-title">Latest readings</h2>
         <p id="health-tiles-time" class="text-secondary small mb-2"></p>
         <div id="health-tiles"></div>
 
         <div class="controls">
-            <div id="health-range" class="btn-group" role="group" aria-label="Time range">
-                <button type="button" class="btn btn-outline-secondary btn-sm" data-hours="6" aria-pressed="false">6 h</button>
-                <button type="button" class="btn btn-outline-secondary btn-sm" data-hours="24" aria-pressed="true">24 h</button>
-                <button type="button" class="btn btn-outline-secondary btn-sm" data-hours="168" aria-pressed="false">7 days</button>
+            <h2 class="bh-section-title">History</h2>
+            <div id="health-range" class="bh-segmented" role="group" aria-label="Time range">
+                <button type="button" data-hours="6" aria-pressed="false">6 h</button>
+                <button type="button" data-hours="24" aria-pressed="true">24 h</button>
+                <button type="button" data-hours="168" aria-pressed="false">7 days</button>
             </div>
             <label hidden>Device
                 <select id="health-device" class="form-select form-select-sm d-inline-block w-auto ms-1"></select>
@@ -122,20 +129,28 @@
             <div class="chart-cell" id="chart-inference"></div>
         </div>
 
-        <h2 class="h5 mt-4">Events</h2>
-        <table id="health-events" class="table table-sm">
-            <thead><tr><th>Time</th><th>Event</th><th>Details</th></tr></thead>
-            <tbody></tbody>
-        </table>
+        <h2 class="bh-section-title">Events</h2>
+        <section class="bh-card bh-table-card">
+            <div class="bh-table-scroll">
+                <table id="health-events" class="bh-table">
+                    <thead><tr><th>Time</th><th>Event</th><th>Details</th></tr></thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </section>
 
-        <details class="mt-3">
-            <summary>Readings as a table (latest 100)</summary>
-            <table id="health-readings" class="table table-sm mt-2">
-                <thead><tr><th>Time</th><th>CPU °C</th><th>CPU %</th><th>Memory %</th><th>Disk %</th><th>Camera fps</th><th>Detection ms</th><th>Throttling</th></tr></thead>
-                <tbody></tbody>
-            </table>
+        <details class="mt-4">
+            <summary class="text-secondary">Readings as a table (latest 100)</summary>
+            <section class="bh-card bh-table-card mt-2">
+                <div class="bh-table-scroll">
+                    <table id="health-readings" class="bh-table">
+                        <thead><tr><th>Time</th><th class="num">CPU °C</th><th class="num">CPU %</th><th class="num">Memory %</th><th class="num">Disk %</th><th class="num">Camera fps</th><th class="num">Detection ms</th><th>Throttling</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
         </details>
-    </div>
+    </main>
     <script>initHealthPage();</script>
 </body>
 
