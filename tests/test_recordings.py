@@ -7,7 +7,7 @@ from app.data.schemas import RecordingPost
 
 def test_add_recording(client, tmp_upload_folder):
     # post recording
-    with open(r"tests\testfiles\test_video.mp4", "rb") as f:
+    with open(os.path.join("tests", "testfiles", "test_video.mp4"), "rb") as f:
         response = client.post(
             "/recordings/",
             files={
@@ -28,7 +28,7 @@ def test_add_recording(client, tmp_upload_folder):
     assert len(os.listdir("tmp_uploads")) == 1
     assert os.listdir("tmp_uploads")[0].endswith(".mp4")
     # check if file content if the same
-    with open(r"tests\testfiles\test_video.mp4", "rb") as f:
+    with open(os.path.join("tests", "testfiles", "test_video.mp4"), "rb") as f:
         original_content = f.read()
     with open(f"tmp_uploads/{os.listdir('tmp_uploads')[0]}", "rb") as f:
         new_content = f.read()

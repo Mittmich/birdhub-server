@@ -1,2 +1,11 @@
 .env
 mb-db/*
+# Keep data, secrets and repository metadata out of the API image.
+.git
+.github
+db
+uploads
+*.db
+nginx/.htpasswd
+nginx/*.key
+nginx/*.crt
