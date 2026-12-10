@@ -17,13 +17,11 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # The same image the Dockerfile builds on (runners no longer offer 3.9).
+    container: python:3.9-slim
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.9" # same as the Dockerfile
-          cache: pip
-      - run: pip install -r requirements.txt httpx
+      - run: pip install --no-cache-dir -r requirements.txt httpx
       - run: python -m pytest -q
 
   deploy:
