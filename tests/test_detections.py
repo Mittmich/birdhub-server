@@ -100,9 +100,19 @@ def test_read_detections_time_range(client):
     assert len(response.json()) == 2
 
 
-def test_get_detection_stats(client):
-    # add 3 detections to database
+def test_get_detection_stats(client, monkeypatch):
+    # The stats count up to now; pin "now" to late evening so that today's
+    # 12:00 detection is in the past whenever the test runs.
     today = datetime.now()
+    late_evening = today.replace(hour=23, minute=0, second=0, microsecond=0)
+
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return late_evening
+
+    monkeypatch.setattr("app.routes.detections.datetime", FixedDatetime)
+    # add 3 detections to database
     response = client.post(
         "/detections/",
         json={
