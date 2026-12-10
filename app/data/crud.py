@@ -1,5 +1,6 @@
 from fastapi.logger import logger
 import datetime
+import json
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import func, cast
 from sqlalchemy import Integer
@@ -173,3 +174,85 @@ def aggregate_detections_per_interval(
 
 def get_all_detections(db: Session):
     return db.query(models.Detection).all()
+
+
+# --- Pi diagnostics -----------------------------------------------------------
+
+DIAGNOSTICS_RETENTION = datetime.timedelta(days=90)
+DIAGNOSTICS_METRICS = (
+    "uptime_s",
+    "cpu_percent",
+    "load_1m",
+    "cpu_temp_c",
+    "mem_used_percent",
+    "disk_used_percent",
+    "throttled",
+    "capture_fps",
+    "inference_ms",
+    "dropped_frames",
+)
+
+
+def utc_now() -> datetime.datetime:
+    """Naive UTC, as stored in pi_diagnostics.received_at."""
+    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+
+
+def add_diagnostics(db: Session, diagnostics: schemas.DiagnosticsPost, received_at=None):
+    received_at = received_at or utc_now()
+    data = diagnostics.model_dump()
+    details = data.pop("details")
+    row = models.PiDiagnostics(
+        **data,
+        received_at=received_at,
+        details=json.dumps(details) if details is not None else None,
+    )
+    db.add(row)
+    # Keep the table bounded: about 130k rows per device at one heartbeat a minute.
+    db.query(models.PiDiagnostics).filter(
+        models.PiDiagnostics.received_at < received_at - DIAGNOSTICS_RETENTION
+    ).delete(synchronize_session=False)
+    db.commit()
+    return row
+
+
+def get_diagnostics_devices(db: Session):
+    """Devices with their last message time, most recently seen first."""
+    last_seen = func.max(models.PiDiagnostics.received_at)
+    return (
+        db.query(models.PiDiagnostics.device, last_seen)
+        .group_by(models.PiDiagnostics.device)
+        .order_by(last_seen.desc())
+        .all()
+    )
+
+
+def get_latest_diagnostics(db: Session, device: str, events=None):
+    query = db.query(models.PiDiagnostics).filter(models.PiDiagnostics.device == device)
+    if events is not None:
+        query = query.filter(models.PiDiagnostics.event.in_(events))
+    return query.order_by(models.PiDiagnostics.received_at.desc(), models.PiDiagnostics.id.desc()).first()
+
+
+def get_diagnostics_since(db: Session, device: str, since: datetime.datetime, events=None):
+    query = db.query(models.PiDiagnostics).filter(
+        models.PiDiagnostics.device == device,
+        models.PiDiagnostics.received_at >= since,
+    )
+    if events is not None:
+        query = query.filter(models.PiDiagnostics.event.in_(events))
+    return query.order_by(models.PiDiagnostics.received_at, models.PiDiagnostics.id).all()
+
+
+def get_diagnostics_events(db: Session, device: str, limit: int):
+    """The latest messages other than heartbeats, newest first."""
+    return (
+        db.query(models.PiDiagnostics)
+        .filter(
+            models.PiDiagnostics.device == device,
+            models.PiDiagnostics.event != "heartbeat",
+        )
+        .order_by(models.PiDiagnostics.received_at.desc(), models.PiDiagnostics.id.desc())
+        .limit(limit)
+        .all()
+    )
