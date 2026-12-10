@@ -55,3 +55,30 @@ class SunsetSunrise(Base):
     sunrise = Column(DateTime)
     sunset = Column(DateTime)
     city = Column(String, index=True)
+
+class PiDiagnostics(Base):
+    """A diagnostics message from a pigeonator device (hello, heartbeat, ...)."""
+
+    __tablename__ = "pi_diagnostics"
+
+    id = Column(Integer, primary_key=True, index=True)
+    device = Column(String, index=True)
+    event = Column(String, index=True)
+    # The device's own clock, as sent.
+    timestamp = Column(DateTime)
+    # The server's clock in UTC: decides whether a device is online.
+    received_at = Column(DateTime, index=True)
+    message = Column(String)
+    version = Column(String)
+    uptime_s = Column(Float)
+    cpu_percent = Column(Float)
+    load_1m = Column(Float)
+    cpu_temp_c = Column(Float)
+    mem_used_percent = Column(Float)
+    disk_used_percent = Column(Float)
+    throttled = Column(Integer)
+    capture_fps = Column(Float)
+    inference_ms = Column(Float)
+    dropped_frames = Column(Integer)
+    # Anything else the device sends, as a JSON string.
+    details = Column(String)

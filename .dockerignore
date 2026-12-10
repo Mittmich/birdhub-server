@@ -5,6 +5,7 @@ mb-db/*
 .github
 db
 uploads
+backups
 *.db
 nginx/.htpasswd
 nginx/*.key
