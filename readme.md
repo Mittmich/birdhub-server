@@ -1,10 +1,28 @@
 # Birdhub server
 
 Lightweight FastAPI server that ingests bird detections and recordings from [pigeonator](https://github.com/Mittmich/pigeonator) to be visualized by a metabase instance.
+## Signing in
+
+Every page, API call and recording needs a session cookie from the sign-in page
+(`/login.html`) or HTTP Basic credentials, which is how pigeonator uploads.
+nginx asks the API (`GET /auth/check`, see `app/auth.py`) before serving each
+request.
+
+- Users and passwords are the htpasswd file `nginx/.htpasswd` on the instance.
+  Add a user or change a password with `htpasswd nginx/.htpasswd <user>`, then
+  `docker compose restart fastapi`. Changing a password signs that user out
+  everywhere.
+- "Keep me signed in" (on by default) gives a 30-day cookie that is renewed
+  while you use the site. Without it the cookie ends with the browser session
+  (at most 12 hours).
+- After 5 wrong passwords for a user from one address, sign-in waits a minute.
+- Session cookies are signed with a key the API makes on first start and keeps
+  in `db/session_secret`. Deleting that file signs everyone out.
+
 ## Pi health
 
-pigeonator reports on itself to `POST /api/diagnostics/` (behind the same basic
-auth as the other routes). The page `/health.html` shows whether the Pi is
+pigeonator reports on itself to `POST /api/diagnostics/` (with the same Basic
+credentials as its other uploads). The page `/health.html` shows whether the Pi is
 running correctly, its latest readings, charts over 6 h / 24 h / 7 days and the
 recent events.
 
@@ -58,7 +76,7 @@ can also be started by hand from the Actions tab.
 
 The instance keeps its own files next to the checkout, all ignored by git:
 `.env`, `nginx/.htpasswd`, `nginx/self-signed.crt`, `nginx/self-signed.key`,
-`db/` and `uploads/`.
+`db/` (with the database and the session key) and `uploads/`.
 
 GitHub settings (Settings → Secrets and variables → Actions, and an environment
 named `production`):

@@ -1,24 +1,26 @@
-<nav class="navbar navbar-expand-lg bg-body-tertiary fixed-top">
-    <div class="container-fluid">
-      <a class="navbar-brand" href="#">Birdhub</a>
-      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarSupportedContent" aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
-        <span class="navbar-toggler-icon"></span>
-      </button>
-      <div class="collapse navbar-collapse" id="navbarSupportedContent">
-        <ul class="navbar-nav me-auto mb-2 mb-lg-0">
-          <li class="nav-item">
-            <a class="nav-link" href="/index.html">Home</a>
-          </li>
-          <li class="nav-item">
-            <a class="nav-link" href="/detection_table.html">Detections</a>
-          </li>
-          <li class="nav-item">
-            <a class="nav-link" href="/recordings.html">Recordings</a>
-          </li>
-          <li class="nav-item">
-            <a class="nav-link" href="/health.html">Pi health</a>
-          </li>
-        </ul>
-      </div>
-    </div>
-</nav>
+<header class="bh-nav">
+    <nav class="navbar navbar-expand-md" aria-label="Main">
+        <div class="container">
+            <a class="bh-brand" href="/index.html">
+                <img src="/assets/mark.svg" alt="">BirdHub
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#bh-menu" aria-controls="bh-menu" aria-expanded="false" aria-label="Menu">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="bh-menu">
+                <ul class="navbar-nav me-auto gap-md-1">
+                    <li class="nav-item"><a class="nav-link" href="/index.html">Overview</a></li>
+                    <li class="nav-item"><a class="nav-link" href="/detection_table.html">Detections</a></li>
+                    <li class="nav-item"><a class="nav-link" href="/recordings.html">Recordings</a></li>
+                    <li class="nav-item"><a class="nav-link" href="/health.html">Pi health</a></li>
+                </ul>
+                <div class="bh-account py-2 py-md-0">
+                    <span id="bh-user"></span>
+                    <form method="post" action="/auth/logout">
+                        <button class="btn btn-outline-primary btn-sm" type="submit">Sign out</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </nav>
+</header>

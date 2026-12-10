@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#1a6fe8">
+    <title>Sign in · BirdHub</title>
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="manifest" href="/site.webmanifest">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="/assets/birdhub.css" rel="stylesheet">
+</head>
+
+<body>
+    <div class="bh-login">
+        <header class="bh-login-band">
+            <div class="bh-lockup">
+                <img src="/assets/mark-white.svg" alt="">
+                <div>
+                    <div class="bh-lockup-word">BirdHub</div>
+                    <div class="bh-lockup-tag">AI PIGEON DETECTION</div>
+                </div>
+            </div>
+        </header>
+        <main class="bh-login-main">
+            <div class="bh-login-card">
+                <h1>Sign in</h1>
+                <div id="message" hidden></div>
+                <form id="sign-in" method="post" action="/auth/login" novalidate>
+                    <label class="bh-field">Username
+                        <input id="username" name="username" type="text" autocomplete="username"
+                            autocapitalize="none" spellcheck="false" required>
+                    </label>
+                    <label class="bh-field">Password
+                        <input id="password" name="password" type="password" autocomplete="current-password" required>
+                    </label>
+                    <label class="bh-check">
+                        <input id="remember" name="remember" type="checkbox" checked>
+                        Keep me signed in for 30 days
+                    </label>
+                    <button id="submit" class="bh-submit" type="submit">Sign in</button>
+                </form>
+            </div>
+            <p class="bh-login-note">Private site. Ask the BirdHub admin for an account.</p>
+        </main>
+    </div>
+
+    <script>
+        const ICONS = {
+            error: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#b42323" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></svg>',
+            info: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#1a6fe8" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+        };
+        const form = document.getElementById("sign-in");
+        const message = document.getElementById("message");
+        const username = document.getElementById("username");
+        const password = document.getElementById("password");
+        const submit = document.getElementById("submit");
+
+        // Where to go after signing in: "?next=<path>" is set by the server and
+        // by pages whose session ran out. Only paths on this site are followed.
+        function nextPage() {
+            const at = location.search.indexOf("next=");
+            const next = at >= 0 ? location.search.slice(at + 5) : "";
+            if (!next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\") || next.startsWith("/login.html")) {
+                return "/";
+            }
+            return next;
+        }
+
+        function showMessage(kind, text) {
+            message.className = `bh-alert bh-alert-${kind}`;
+            message.setAttribute("role", kind === "error" ? "alert" : "status");
+            message.innerHTML = ICONS[kind];
+            message.append(document.createTextNode(text));
+            message.hidden = false;
+        }
+
+        function setBusy(busy) {
+            username.disabled = password.disabled = busy;
+            submit.disabled = busy;
+            submit.setAttribute("aria-busy", String(busy));
+            submit.innerHTML = busy ? '<span class="bh-spinner" aria-hidden="true"></span>Signing in…' : "Sign in";
+        }
+
+        const params = location.search;
+        if (params.startsWith("?expired")) {
+            const page = nextPage() === "/" ? "" : " to go back where you were";
+            showMessage("info", `Your session ended. Sign in again${page}.`);
+        } else if (params.startsWith("?signed-out")) {
+            showMessage("info", "You are signed out.");
+        }
+        username.value = localStorage.getItem("bh-username") || "";
+        (username.value ? password : username).focus();
+
+        form.addEventListener("submit", async event => {
+            event.preventDefault();
+            if (!username.value.trim() || !password.value) {
+                showMessage("error", "Enter your username and password.");
+                (username.value.trim() ? password : username).focus();
+                return;
+            }
+            const body = new URLSearchParams(new FormData(form));
+            setBusy(true);
+            let response;
+            try {
+                response = await fetch("/auth/login", { method: "POST", body, credentials: "same-origin" });
+            } catch (error) {
+                setBusy(false);
+                showMessage("error", "Could not reach the server. Check your connection and try again.");
+                return;
+            }
+            if (response.ok) {
+                localStorage.setItem("bh-username", username.value.trim());
+                location.replace(nextPage());
+                return;
+            }
+            setBusy(false);
+            const data = await response.json().catch(() => ({}));
+            if (response.status === 429) {
+                showMessage("error", data.detail || "Too many failed tries. Wait a minute, then try again.");
+            } else if (response.status === 401) {
+                showMessage("error", "Wrong username or password. Check them and try again.");
+                password.setAttribute("aria-invalid", "true");
+            } else {
+                showMessage("error", `Sign-in failed (error ${response.status}). Try again in a moment.`);
+            }
+            password.value = "";
+            password.focus();
+        });
+        password.addEventListener("input", () => password.removeAttribute("aria-invalid"));
+    </script>
+</body>
+
+</html>

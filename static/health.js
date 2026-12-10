@@ -62,11 +62,7 @@ function el(tag, attributes = {}, text) {
     return node;
 }
 
-async function getJson(path) {
-    const response = await fetch(path);
-    if (!response.ok) throw new Error(`${path}: ${response.status}`);
-    return response.json();
-}
+const getJson = bhJson;
 
 function deviceQuery() {
     return healthDevice ? `device=${encodeURIComponent(healthDevice)}&` : "";
@@ -211,7 +207,7 @@ function drawLineChart(spec, history) {
 function renderReadingsTable(history) {
     const body = document.querySelector("#health-readings tbody");
     const latest = history.slice(-100).reverse();
-    const cell = (value, digits) => el("td", {}, value === null || value === undefined ? "–" : value.toFixed(digits));
+    const cell = (value, digits) => el("td", { class: "num" }, value === null || value === undefined ? "–" : value.toFixed(digits));
     body.replaceChildren(...latest.map(d => {
         const row = el("tr");
         row.append(el("td", {}, formatTime(new Date(d.received_at))));
@@ -226,7 +222,7 @@ function renderEvents(events) {
     const body = document.querySelector("#health-events tbody");
     if (events.length === 0) {
         const row = el("tr");
-        row.append(el("td", { colspan: "3" }, "No events yet."));
+        row.append(el("td", { colspan: "3", class: "bh-empty" }, "No events yet."));
         body.replaceChildren(row);
         return;
     }
@@ -263,6 +259,7 @@ async function refreshHealth() {
         renderEvents(events);
         document.getElementById("health-error").hidden = true;
     } catch (error) {
+        if (error.message === "signed out") return;
         const box = document.getElementById("health-error");
         box.textContent = `Could not load diagnostics: ${error.message}`;
         box.hidden = false;
