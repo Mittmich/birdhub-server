@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live · BirdHub</title>
+    <!--#include virtual="/include_bootstrap.html" -->
+    <style>
+        .live-frame {
+            position: relative;
+            aspect-ratio: 4 / 3;
+            background: #0b1220;
+            border-radius: var(--bh-radius-sm);
+            overflow: hidden;
+        }
+        .live-frame img { display: block; width: 100%; height: 100%; object-fit: contain; }
+        .live-frame img[hidden] { display: none; }
+        .live-boxes { position: absolute; inset: 0; pointer-events: none; }
+        .live-boxes[hidden] { display: none; }
+        .live-box {
+            position: absolute;
+            border: 2px solid var(--bh-teal);
+            border-radius: 6px;
+            box-shadow: 0 0 0 1px rgba(11, 18, 32, 0.5);
+        }
+        .live-box span {
+            position: absolute;
+            left: -2px;
+            bottom: 100%;
+            margin-bottom: 4px;
+            padding: 1px 7px;
+            border-radius: 6px;
+            background: var(--bh-teal);
+            color: var(--bh-ink);
+            font-size: 12px;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        .live-box.below span { bottom: auto; top: 100%; margin: 4px 0 0; }
+        .live-waiting {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+            padding: 24px;
+            text-align: center;
+            color: #cbd5e1;
+        }
+        .live-waiting[hidden] { display: none; }
+        .live-waiting img { width: 72px; height: 72px; opacity: 0.9; }
+        .live-waiting strong { color: #fff; font-size: 1.125rem; }
+        .live-bar { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; justify-content: space-between; margin-top: 14px; }
+        .live-state { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+        .live-dot { width: 10px; height: 10px; border-radius: 50%; background: #9c9c9c; }
+        [data-state="live"] .live-dot { background: #0aac23; box-shadow: 0 0 0 4px rgba(10, 172, 35, 0.18); }
+        [data-state="waiting"] .live-dot { background: #fbb315; }
+        .live-facts { color: var(--bh-ink-2); font-size: 0.875rem; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+        @media (prefers-reduced-motion: no-preference) {
+            [data-state="live"] .live-dot { animation: live-pulse 2s ease-in-out infinite; }
+            @keyframes live-pulse { 50% { box-shadow: 0 0 0 7px rgba(10, 172, 35, 0.05); } }
+        }
+    </style>
+</head>
+
+<body>
+    <!--#include virtual="/navigation.html" -->
+    <main class="container bh-page" style="max-width: 980px">
+        <div class="bh-page-head">
+            <div>
+                <h1>Live</h1>
+                <p>What the camera sees now. pigeonator sends pictures only while this page is open.</p>
+            </div>
+        </div>
+        <section class="bh-card bh-card-pad">
+            <div class="live-frame">
+                <img id="picture" alt="Live picture from the balcony camera" hidden>
+                <div class="live-boxes" id="boxes" aria-hidden="true"></div>
+                <div class="live-waiting" id="waiting" role="status">
+                    <img src="/assets/mark-white.svg" alt="">
+                    <strong id="waiting-title">Connecting…</strong>
+                    <span id="waiting-text"></span>
+                </div>
+            </div>
+            <div class="live-bar">
+                <div class="live-state" id="state" data-state="waiting">
+                    <span class="live-dot" aria-hidden="true"></span>
+                    <span id="state-text">Connecting</span>
+                </div>
+                <div class="live-facts" id="facts"></div>
+                <label class="bh-check" style="min-height: 0">
+                    <input type="checkbox" id="show-boxes" checked>
+                    Show detected birds
+                </label>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        // Frames arrive over a WebSocket as a JSON message (what is on the
+        // picture) followed by the JPEG. While the socket is open, the server
+        // tells pigeonator that someone is watching.
+        const picture = document.getElementById("picture");
+        const boxLayer = document.getElementById("boxes");
+        const waiting = document.getElementById("waiting");
+        const showBoxes = document.getElementById("show-boxes");
+        // pigeonator may take a moment to start sending; after this long
+        // without a frame the page says why it might not be.
+        const QUIET_MS = 8000;
+
+        let socket = null;
+        let pendingMeta = null;
+        let lastFrameAt = 0;
+        let frameTimes = [];
+        let retryMs = 1000;
+        let reconnectTimer = null;
+        let quietTimer = null;
+
+        showBoxes.checked = localStorage.getItem("bh-live-boxes") !== "off";
+        boxLayer.hidden = !showBoxes.checked;
+        showBoxes.addEventListener("change", () => {
+            localStorage.setItem("bh-live-boxes", showBoxes.checked ? "on" : "off");
+            boxLayer.hidden = !showBoxes.checked;
+        });
+
+        function setState(state, text) {
+            document.getElementById("state").dataset.state = state;
+            document.getElementById("state-text").textContent = text;
+        }
+
+        function showWaiting(title, text) {
+            document.getElementById("waiting-title").textContent = title;
+            document.getElementById("waiting-text").textContent = text || "";
+            waiting.hidden = false;
+        }
+
+        function drawBoxes(meta) {
+            boxLayer.replaceChildren(...(meta.boxes || []).map(b => {
+                const box = document.createElement("div");
+                box.className = "live-box" + (b.y < meta.height * 0.08 ? " below" : "");
+                box.style.left = `${(b.x / meta.width) * 100}%`;
+                box.style.top = `${(b.y / meta.height) * 100}%`;
+                box.style.width = `${(b.w / meta.width) * 100}%`;
+                box.style.height = `${(b.h / meta.height) * 100}%`;
+                const label = document.createElement("span");
+                label.textContent = `${b.label} ${Math.round(b.confidence * 100)} %`;
+                box.append(label);
+                return box;
+            }));
+        }
+
+        function showFrame(meta, blob) {
+            const url = URL.createObjectURL(blob);
+            const previous = picture.src;
+            picture.onload = () => { if (previous) URL.revokeObjectURL(previous); };
+            picture.src = url;
+            picture.hidden = false;
+            waiting.hidden = true;
+            waiting.style.background = "";
+            if (meta.width && meta.height) {
+                document.querySelector(".live-frame").style.aspectRatio = `${meta.width} / ${meta.height}`;
+            }
+            drawBoxes(meta);
+
+            const now = Date.now();
+            lastFrameAt = now;
+            frameTimes = frameTimes.filter(t => now - t < 5000).concat(now);
+            const fps = frameTimes.length > 1 ? (frameTimes.length - 1) / ((now - frameTimes[0]) / 1000) : 0;
+            const taken = new Date(meta.timestamp_ms);
+            setState("live", "Live");
+            const facts = [`${taken.toLocaleTimeString()}`];
+            if (fps > 0) facts.push(`${fps.toFixed(1)} pictures/s`);
+            if (meta.boxes && meta.boxes.length) {
+                facts.push(meta.boxes.map(b => b.label).join(", "));
+            }
+            document.getElementById("facts").textContent = facts.join(" · ");
+            armQuietTimer();
+        }
+
+        // No frames for a while: say why, using what Pi health knows.
+        function armQuietTimer() {
+            clearTimeout(quietTimer);
+            quietTimer = setTimeout(explainQuiet, QUIET_MS);
+        }
+
+        async function explainQuiet() {
+            if (!socket || socket.readyState !== WebSocket.OPEN) return;
+            let state = "unknown";
+            try {
+                state = (await bhJson("/api/diagnostics/status/")).state;
+            } catch (error) {
+                if (error.message === "signed out") return;
+            }
+            const reasons = {
+                stopped: ["The camera is off", "pigeonator is stopped. It runs from dawn to dusk."],
+                offline: ["The camera is offline", "The Pi has not reported for a while. See Pi health."],
+                unknown: ["No pictures yet", "pigeonator has not reported to this server."],
+            };
+            const [title, text] = reasons[state] || ["Waiting for pictures", "pigeonator is running but has not sent a picture yet. It checks about every 20 seconds."];
+            setState("waiting", lastFrameAt ? "Paused" : "Waiting");
+            if (!lastFrameAt || Date.now() - lastFrameAt > QUIET_MS) {
+                picture.hidden = !lastFrameAt;
+                frameTimes = [];
+                document.getElementById("facts").textContent = "";
+                showWaiting(title, lastFrameAt ? `${text} Last picture ${new Date(lastFrameAt).toLocaleTimeString()}.` : text);
+                if (lastFrameAt) waiting.style.background = "rgba(11, 18, 32, 0.72)";
+            }
+            armQuietTimer();
+        }
+
+        function connect() {
+            clearTimeout(reconnectTimer);
+            if (document.hidden || (socket && socket.readyState <= WebSocket.OPEN)) return;
+            const protocol = location.protocol === "https:" ? "wss" : "ws";
+            socket = new WebSocket(`${protocol}://${location.host}/api/live/ws`);
+            socket.binaryType = "blob";
+            setState("waiting", "Connecting");
+            socket.onopen = () => {
+                retryMs = 1000;
+                setState("waiting", "Waking the camera");
+                if (!lastFrameAt) showWaiting("Waking the camera…", "The first picture usually arrives within a second.");
+                armQuietTimer();
+            };
+            socket.onmessage = event => {
+                if (typeof event.data === "string") {
+                    const message = JSON.parse(event.data);
+                    if (message.type === "frame") pendingMeta = message.meta;
+                } else if (pendingMeta) {
+                    showFrame(pendingMeta, event.data);
+                    pendingMeta = null;
+                }
+            };
+            socket.onclose = async () => {
+                clearTimeout(quietTimer);
+                socket = null;
+                if (document.hidden) return;
+                // A refused connection may mean the session ended.
+                const me = await fetch("/auth/me", { credentials: "same-origin" }).catch(() => null);
+                if (me && me.status === 401) {
+                    location.assign(`/login.html?expired&next=${location.pathname}`);
+                    return;
+                }
+                setState("waiting", "Reconnecting");
+                reconnectTimer = setTimeout(connect, retryMs);
+                retryMs = Math.min(retryMs * 2, 30000);
+            };
+        }
+
+        // Close the socket in a hidden tab, so the Pi stops sending.
+        document.addEventListener("visibilitychange", () => {
+            if (document.hidden) {
+                clearTimeout(reconnectTimer);
+                clearTimeout(quietTimer);
+                if (socket) socket.close();
+                setState("paused", "Paused while the tab is hidden");
+            } else {
+                connect();
+            }
+        });
+        connect();
+    </script>
+</body>
+
+</html>

@@ -1,5 +1,7 @@
 fastapi
 uvicorn
+# WebSocket support in uvicorn (the Live page)
+websockets
 sqlalchemy
 pydantic-settings
 alembic

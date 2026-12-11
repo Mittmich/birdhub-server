@@ -19,6 +19,27 @@ request.
 - Session cookies are signed with a key the API makes on first start and keeps
   in `db/session_secret`. Deleting that file signs everyone out.
 
+## Live view
+
+The *Live* page (`/live.html`) shows the camera picture a couple of times a
+second, with the birds pigeonator has confirmed boxed in. pigeonator sends
+pictures only while someone has the page open:
+
+1. pigeonator keeps one request waiting at `GET /api/live/wait?timeout=20`.
+   The answer is `{"watching": true}` as soon as a viewer connects, otherwise
+   `false` after the timeout, and pigeonator asks again.
+2. The page opens a WebSocket to `/api/live/ws`. While at least one is open,
+   someone is watching.
+3. pigeonator uploads frames to `POST /api/live/frame` (multipart: `frame`, a
+   JPEG up to 2 MB, and `meta`, JSON with the device, time, size and boxes).
+   The server keeps only the newest frame, in memory, and pushes it to every
+   open socket as a JSON message followed by the JPEG. Each upload's reply
+   tells pigeonator whether anyone is still watching.
+4. Closing the page, or leaving it in a background tab, closes the socket.
+   pigeonator then goes back to waiting.
+
+The live state is kept in the API process, so the API runs as one worker.
+
 ## Pi health
 
 pigeonator reports on itself to `POST /api/diagnostics/` (with the same Basic
