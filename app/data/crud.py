@@ -256,3 +256,84 @@ def get_diagnostics_events(db: Session, device: str, limit: int):
         .limit(limit)
         .all()
     )
+
+
+# --- Review -------------------------------------------------------------------
+
+
+def _optional_int(value):
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def add_prediction(db: Session, recording_id: int, review_meta: str):
+    """Store pigeonator's review summary for a recording; bad JSON is kept raw."""
+    try:
+        summary = json.loads(review_meta)
+        if not isinstance(summary, dict):
+            raise ValueError("not an object")
+    except ValueError:
+        logger.warning("review_meta is not a JSON object; storing it raw")
+        summary = {}
+    prediction = models.RecordingPrediction(
+        recording_id=recording_id,
+        trigger=summary.get("trigger"),
+        predicted_positive=bool(summary["predicted_positive"]) if "predicted_positive" in summary else None,
+        predicted_class=summary.get("predicted_class"),
+        longest_target_track=_optional_int(summary.get("longest_target_track")),
+        minimum_detections=_optional_int(summary.get("minimum_detections")),
+        effector_actions=_optional_int(summary.get("effector_actions")),
+        truncated=bool(summary.get("truncated")) if "truncated" in summary else None,
+        model=summary.get("model"),
+        version=summary.get("version"),
+        device=summary.get("device"),
+        raw=review_meta,
+    )
+    db.add(prediction)
+    db.commit()
+    return prediction
+
+
+def get_review_rows(db: Session, start_time=None, end_time=None):
+    """(recording, prediction or None, review or None), newest first."""
+    query = (
+        db.query(models.Recording, models.RecordingPrediction, models.RecordingReview)
+        .outerjoin(models.RecordingPrediction, models.RecordingPrediction.recording_id == models.Recording.id)
+        .outerjoin(models.RecordingReview, models.RecordingReview.recording_id == models.Recording.id)
+    )
+    if start_time is not None:
+        query = query.filter(models.Recording.recording_timestamp >= start_time)
+    if end_time is not None:
+        query = query.filter(models.Recording.recording_timestamp <= end_time)
+    return query.order_by(models.Recording.recording_timestamp.desc(), models.Recording.id.desc()).all()
+
+
+def get_review_row(db: Session, recording_id: int):
+    return (
+        db.query(models.Recording, models.RecordingPrediction, models.RecordingReview)
+        .outerjoin(models.RecordingPrediction, models.RecordingPrediction.recording_id == models.Recording.id)
+        .outerjoin(models.RecordingReview, models.RecordingReview.recording_id == models.Recording.id)
+        .filter(models.Recording.id == recording_id)
+        .first()
+    )
+
+
+def save_review(db: Session, recording_id: int, label: str, notes, reviewer):
+    review = db.query(models.RecordingReview).filter(models.RecordingReview.recording_id == recording_id).first()
+    if review is None:
+        review = models.RecordingReview(recording_id=recording_id)
+        db.add(review)
+    review.label = label
+    review.notes = notes
+    review.reviewer = reviewer
+    review.reviewed_at = datetime.datetime.utcnow()
+    db.commit()
+    return review
+
+
+def delete_review(db: Session, recording_id: int) -> bool:
+    deleted = db.query(models.RecordingReview).filter(models.RecordingReview.recording_id == recording_id).delete()
+    db.commit()
+    return deleted > 0

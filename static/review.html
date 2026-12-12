@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Review · BirdHub</title>
+    <!--#include virtual="/include_bootstrap.html" -->
+</head>
+
+<body>
+    <!--#include virtual="/navigation.html" -->
+    <main class="container bh-page">
+        <div class="bh-page-head">
+            <div>
+                <h1>Review</h1>
+                <p id="summary">Loading…</p>
+            </div>
+            <div class="bh-segmented" role="group" aria-label="Videos" id="sources">
+                <button type="button" data-status="unreviewed" data-source="review" aria-pressed="true">To review</button>
+                <button type="button" data-status="unreviewed" data-source="legacy" aria-pressed="false">Before review mode</button>
+                <button type="button" data-status="reviewed" data-source="all" aria-pressed="false">Reviewed</button>
+            </div>
+        </div>
+
+        <div id="filter-note" class="bh-alert bh-alert-info mb-3" hidden></div>
+
+        <div class="row g-3" id="workspace" hidden>
+            <div class="col-lg-8">
+                <section class="bh-card bh-card-pad">
+                    <div class="bh-review-head">
+                        <div>
+                            <h2 class="bh-card-title" id="title">Recording</h2>
+                            <p class="bh-card-sub" id="subtitle"></p>
+                        </div>
+                        <div class="bh-review-nav">
+                            <button type="button" class="btn btn-outline-primary btn-sm" id="prev" aria-keyshortcuts="J">← Previous</button>
+                            <span id="position" class="bh-review-position"></span>
+                            <button type="button" class="btn btn-outline-primary btn-sm" id="next" aria-keyshortcuts="K">Next →</button>
+                        </div>
+                    </div>
+                    <video id="video" class="bh-review-video" controls playsinline autoplay muted loop></video>
+                    <div class="bh-review-controls">
+                        <div class="bh-segmented" role="group" aria-label="Speed" id="speeds">
+                            <button type="button" data-rate="1" aria-pressed="true">1×</button>
+                            <button type="button" data-rate="2" aria-pressed="false">2×</button>
+                            <button type="button" data-rate="4" aria-pressed="false">4×</button>
+                        </div>
+                        <label class="bh-check m-0"><input type="checkbox" id="advance" checked> Next video after labelling</label>
+                    </div>
+
+                    <h3 class="bh-review-question">What is in this video?</h3>
+                    <div class="bh-labels" role="group" aria-label="Label" id="labels">
+                        <button type="button" data-label="landed" aria-keyshortcuts="1"><kbd>1</kbd><span><b>Pigeon/crow landed</b><small>sat or walked on the balcony</small></span></button>
+                        <button type="button" data-label="passing" aria-keyshortcuts="2"><kbd>2</kbd><span><b>Pigeon/crow passing</b><small>flew through, or only a moment</small></span></button>
+                        <button type="button" data-label="other_bird" aria-keyshortcuts="3"><kbd>3</kbd><span><b>Other bird</b><small>sparrow, tit, …</small></span></button>
+                        <button type="button" data-label="no_bird" aria-keyshortcuts="4"><kbd>4</kbd><span><b>No bird</b><small>wind, light, people</small></span></button>
+                        <button type="button" data-label="unsure" aria-keyshortcuts="0"><kbd>0</kbd><span><b>Unsure</b><small>can't tell, or unusable</small></span></button>
+                    </div>
+                    <label class="bh-field mt-3" for="notes">Notes <span class="fw-normal text-secondary">(optional, saved with the label)</span>
+                        <input id="notes" type="text" maxlength="2000" autocomplete="off">
+                    </label>
+                    <p class="bh-keys">Keys: <kbd>1</kbd>–<kbd>4</kbd>, <kbd>0</kbd> label · <kbd>Space</kbd> play/pause · <kbd>J</kbd>/<kbd>K</kbd> previous/next · <kbd>S</kbd> speed</p>
+                </section>
+            </div>
+            <div class="col-lg-4">
+                <section class="bh-card bh-card-pad">
+                    <h2 class="bh-card-title">What the system decided</h2>
+                    <div id="decision-hidden" class="bh-decision-hidden">
+                        <p class="m-0">Shown once you have labelled the video, so it doesn't sway you.</p>
+                        <button type="button" class="btn btn-link btn-sm p-0 mt-1" id="peek">Show anyway</button>
+                    </div>
+                    <div id="decision" hidden>
+                        <div id="verdict" class="bh-verdict"></div>
+                        <dl class="bh-facts" id="facts"></dl>
+                    </div>
+                </section>
+                <section class="bh-card bh-card-pad mt-3" id="saved-card" hidden>
+                    <h2 class="bh-card-title">Your label</h2>
+                    <p class="bh-card-sub" id="saved"></p>
+                    <button type="button" class="btn btn-outline-primary btn-sm mt-2" id="clear">Remove label</button>
+                </section>
+            </div>
+        </div>
+
+        <section class="bh-card bh-empty" id="empty" hidden></section>
+    </main>
+
+    <script>
+        const LABELS = {
+            landed: "Pigeon/crow landed", passing: "Pigeon/crow passing",
+            other_bird: "Other bird", no_bird: "No bird", unsure: "Unsure",
+        };
+        const OUTCOMES = {
+            tp: ["Correct", "Sound decision for a landed pigeon/crow.", "good"],
+            tn: ["Correct", "No sound, and none was needed.", "good"],
+            fn: ["Missed", "A pigeon/crow landed, but no sound decision.", "bad"],
+            fp: ["False alarm", "Sound decision without a pigeon/crow landing.", "bad"],
+            passing_triggered: ["Passing bird scared", "Sound decision for a passing pigeon/crow; counted on its own.", "neutral"],
+            passing_quiet: ["Passing bird ignored", "No sound for a passing pigeon/crow; counted on its own.", "neutral"],
+            unsure: ["Left out", "Unsure videos don't count.", "neutral"],
+        };
+        const KEYS = { "1": "landed", "2": "passing", "3": "other_bird", "4": "no_bird", "0": "unsure" };
+        const params = new URLSearchParams(location.search);
+        const video = document.getElementById("video");
+        const $ = id => document.getElementById(id);
+        let items = [];
+        let index = 0;
+        let peeked = false;
+        let advanceTimer = null;
+
+        const savedRate = Number(localStorage.getItem("bh-review-rate")) || 1;
+        function setRate(rate) {
+            video.playbackRate = rate;
+            localStorage.setItem("bh-review-rate", rate);
+            document.querySelectorAll("#speeds button").forEach(button =>
+                button.setAttribute("aria-pressed", String(Number(button.dataset.rate) === rate)));
+        }
+        video.addEventListener("loadedmetadata", () => { video.playbackRate = Number(localStorage.getItem("bh-review-rate")) || 1; });
+        document.querySelectorAll("#speeds button").forEach(button =>
+            button.addEventListener("click", () => setRate(Number(button.dataset.rate))));
+        setRate(savedRate);
+
+        function formatLength(seconds) {
+            const s = Math.round(seconds);
+            return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
+        }
+
+        function query() {
+            const q = new URLSearchParams();
+            for (const key of ["status", "source", "outcome", "label", "trigger"]) {
+                if (params.get(key)) q.set(key, params.get(key));
+            }
+            if (!q.has("status")) q.set("status", "unreviewed");
+            if (!q.has("source")) q.set("source", "review");
+            q.set("order", q.get("status") === "unreviewed" ? "oldest" : "newest");
+            q.set("limit", "1000");
+            return q;
+        }
+
+        function markSource() {
+            const status = params.get("status") || "unreviewed";
+            const source = params.get("source") || (status === "reviewed" ? "all" : "review");
+            const filtered = params.get("outcome") || params.get("label");
+            document.querySelectorAll("#sources button").forEach(button => button.setAttribute("aria-pressed",
+                String(!filtered && button.dataset.status === status && button.dataset.source === source)));
+            const note = $("filter-note");
+            if (filtered) {
+                const what = params.get("outcome") ? OUTCOMES[params.get("outcome")]?.[0] : LABELS[params.get("label")];
+                note.innerHTML = "";
+                note.append(`Showing: ${what || "filtered videos"}. `);
+                const back = document.createElement("a");
+                back.href = "/performance.html";
+                back.textContent = "Back to AI performance";
+                note.append(back);
+                note.hidden = false;
+            } else {
+                note.hidden = true;
+            }
+        }
+
+        async function updateCounts() {
+            let counts;
+            try {
+                counts = await bhJson("/api/review/summary");
+            } catch (error) {
+                return;
+            }
+            const waiting = counts.review.unreviewed;
+            $("summary").textContent = waiting === 0
+                ? `Nothing waiting from review mode. ${counts.review.reviewed} reviewed.`
+                : `${waiting} ${waiting === 1 ? "video" : "videos"} from review mode waiting · ${counts.review.reviewed} reviewed.`;
+        }
+
+        async function load(keepId) {
+            markSource();
+            let data;
+            try {
+                data = await bhJson(`/api/review/recordings?${query()}`);
+            } catch (error) {
+                if (error.message !== "signed out") $("summary").textContent = "Could not load recordings.";
+                return;
+            }
+            items = data.items;
+            updateCounts();
+            const wanted = keepId ?? Number(params.get("id"));
+            index = Math.max(0, items.findIndex(item => item.id === wanted));
+            show();
+        }
+
+        function show() {
+            clearTimeout(advanceTimer);
+            const empty = $("empty");
+            if (items.length === 0) {
+                $("workspace").hidden = true;
+                empty.hidden = false;
+                const status = params.get("status") || "unreviewed";
+                empty.textContent = status === "unreviewed"
+                    ? "All caught up: no videos waiting. New ones arrive while pigeonator runs in review mode (PGN_REVIEW=1)."
+                    : "No videos here.";
+                video.removeAttribute("src");
+                video.load();
+                return;
+            }
+            empty.hidden = true;
+            $("workspace").hidden = false;
+            const item = items[index];
+            const started = new Date(item.recording_timestamp);
+            const ended = new Date(item.recording_end_timestamp);
+            $("title").textContent = bhFormatDateTime(started);
+            const trigger = item.prediction ? (item.prediction.trigger === "motion" ? "started by motion" : "started by a detection") : "before review mode";
+            $("subtitle").textContent = `${formatLength((ended - started) / 1000)} · ${trigger}`;
+            $("position").textContent = `${index + 1} of ${items.length}`;
+            $("prev").disabled = index === 0;
+            $("next").disabled = index === items.length - 1;
+            if (video.getAttribute("src") !== item.video) {
+                video.src = item.video;
+                video.play().catch(() => {});
+            }
+            $("notes").value = item.review?.notes || "";
+            document.querySelectorAll("#labels button").forEach(button =>
+                button.setAttribute("aria-pressed", String(item.review?.label === button.dataset.label)));
+            peeked = false;
+            renderDecision(item);
+            if (item.review) {
+                $("saved-card").hidden = false;
+                const by = item.review.reviewer ? ` by ${item.review.reviewer}` : "";
+                $("saved").textContent = `${LABELS[item.review.label]}${by}, ${bhFormatDateTime(new Date(item.review.reviewed_at + "Z"))}.`;
+            } else {
+                $("saved-card").hidden = true;
+            }
+        }
+
+        function fact(name, value) {
+            const dt = document.createElement("dt");
+            dt.textContent = name;
+            const dd = document.createElement("dd");
+            dd.textContent = value;
+            return [dt, dd];
+        }
+
+        function renderDecision(item) {
+            const reveal = Boolean(item.review) || peeked;
+            $("decision-hidden").hidden = reveal;
+            $("decision").hidden = !reveal;
+            if (!reveal) return;
+            const verdict = $("verdict");
+            const p = item.prediction;
+            if (!p) {
+                verdict.dataset.tone = "neutral";
+                verdict.innerHTML = "<b>Recorded because of a detection</b><span>From before review mode: counts towards precision only.</span>";
+                $("facts").replaceChildren();
+                return;
+            }
+            const decided = p.predicted_positive ? `Sound decision: ${p.predicted_class || "target bird"}` : "No sound decision";
+            if (item.outcome) {
+                const [title, text, tone] = OUTCOMES[item.outcome];
+                verdict.dataset.tone = tone;
+                verdict.innerHTML = "";
+                const b = document.createElement("b");
+                b.textContent = title;
+                const span = document.createElement("span");
+                span.textContent = text;
+                verdict.append(b, span);
+            } else {
+                verdict.dataset.tone = "neutral";
+                verdict.innerHTML = "";
+                const b = document.createElement("b");
+                b.textContent = decided;
+                verdict.append(b);
+            }
+            const tracks = Object.entries(p.longest_tracks || {})
+                .sort((a, b) => b[1] - a[1]).map(([cls, n]) => `${cls} ${n}`).join(", ");
+            $("facts").replaceChildren(
+                ...fact("Decision", decided),
+                ...fact("Longest pigeon/crow track", `${p.longest_target_track ?? "–"} of ${p.minimum_detections ?? "?"} needed`),
+                ...fact("All tracks", tracks || "none"),
+                ...fact("Sound played", p.effector_actions ? `${p.effector_actions}×` : "no"),
+                ...fact("Model", [p.model, p.version].filter(Boolean).join(" · ") || "–"),
+                ...(p.truncated ? fact("Note", "cut off at the length limit") : []),
+            );
+        }
+
+        async function save(label) {
+            const item = items[index];
+            if (!item) return;
+            let updated;
+            try {
+                const response = await bhFetch(`/api/review/recordings/${item.id}`, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ label, notes: $("notes").value.trim() || null }),
+                });
+                updated = await response.json();
+            } catch (error) {
+                if (error.message !== "signed out") alert("Could not save the label.");
+                return;
+            }
+            items[index] = updated;
+            show();
+            updateCounts();
+            if ($("advance").checked && index < items.length - 1) {
+                advanceTimer = setTimeout(() => go(1), 1200);
+            }
+        }
+
+        async function clearLabel() {
+            const item = items[index];
+            try {
+                await bhFetch(`/api/review/recordings/${item.id}`, { method: "DELETE" });
+            } catch (error) {
+                return;
+            }
+            items[index] = { ...item, review: null, outcome: null };
+            show();
+            updateCounts();
+        }
+
+        function go(step) {
+            const next = index + step;
+            if (next < 0 || next >= items.length) return;
+            index = next;
+            show();
+        }
+
+        document.querySelectorAll("#labels button").forEach(button =>
+            button.addEventListener("click", () => save(button.dataset.label)));
+        $("prev").addEventListener("click", () => go(-1));
+        $("next").addEventListener("click", () => go(1));
+        $("clear").addEventListener("click", clearLabel);
+        $("peek").addEventListener("click", () => { peeked = true; renderDecision(items[index]); });
+        document.querySelectorAll("#sources button").forEach(button => button.addEventListener("click", () => {
+            for (const key of [...params.keys()]) params.delete(key);
+            params.set("status", button.dataset.status);
+            params.set("source", button.dataset.source);
+            history.replaceState(null, "", `?${params}`);
+            load();
+        }));
+
+        document.addEventListener("keydown", event => {
+            if (event.target.closest("input, textarea, select") || event.metaKey || event.ctrlKey || event.altKey) return;
+            if ($("workspace").hidden) return;
+            const key = event.key.toLowerCase();
+            if (KEYS[key]) { event.preventDefault(); save(KEYS[key]); }
+            else if (key === " ") { event.preventDefault(); video.paused ? video.play() : video.pause(); }
+            else if (key === "j" || key === "arrowleft") { event.preventDefault(); go(-1); }
+            else if (key === "k" || key === "arrowright") { event.preventDefault(); go(1); }
+            else if (key === "s") {
+                const rates = [1, 2, 4];
+                setRate(rates[(rates.indexOf(video.playbackRate) + 1) % rates.length] || 1);
+            }
+        });
+        $("notes").addEventListener("keydown", event => {
+            if (event.key === "Escape") event.target.blur();
+        });
+
+        load();
+    </script>
+</body>
+
+</html>

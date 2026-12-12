@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI performance · BirdHub</title>
+    <!--#include virtual="/include_bootstrap.html" -->
+</head>
+
+<body>
+    <!--#include virtual="/navigation.html" -->
+    <main class="container bh-page">
+        <div class="bh-page-head">
+            <div>
+                <h1>AI performance</h1>
+                <p id="summary">Loading…</p>
+            </div>
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+                <select class="form-select form-select-sm w-auto" id="model" aria-label="Model">
+                    <option value="">All models</option>
+                </select>
+                <div class="bh-segmented" role="group" aria-label="Time range" id="range">
+                    <button type="button" data-days="7" aria-pressed="false">7 days</button>
+                    <button type="button" data-days="30" aria-pressed="false">30 days</button>
+                    <button type="button" data-days="90" aria-pressed="false">90 days</button>
+                    <button type="button" data-days="0" aria-pressed="true">All</button>
+                </div>
+            </div>
+        </div>
+
+        <section class="bh-card bh-empty" id="empty" hidden></section>
+
+        <div id="content" hidden>
+            <p class="bh-explain">
+                Measures the <b>sound decision</b>: a pigeon or crow track reaching
+                <span id="k-now">the required number of</span> detections. A video counts as positive
+                when a pigeon or crow <b>landed</b>, and as negative for other birds or no bird.
+                Passing pigeons and unsure videos are counted on their own. The ranges are 95 % intervals:
+                with few videos they are wide.
+            </p>
+
+            <div class="bh-stats">
+                <div class="bh-card bh-stat">
+                    <div class="bh-stat-label">Recall (sensitivity, TPR)</div>
+                    <div class="bh-stat-value" id="stat-recall">–</div>
+                    <div class="bh-stat-note" id="note-recall">Landed pigeons/crows with a sound decision</div>
+                </div>
+                <div class="bh-card bh-stat">
+                    <div class="bh-stat-label">False positive rate (FPR)</div>
+                    <div class="bh-stat-value" id="stat-fpr">–</div>
+                    <div class="bh-stat-note" id="note-fpr">Videos without a pigeon/crow that still got one</div>
+                </div>
+                <div class="bh-card bh-stat">
+                    <div class="bh-stat-label">Precision</div>
+                    <div class="bh-stat-value" id="stat-precision">–</div>
+                    <div class="bh-stat-note" id="note-precision">Sound decisions that were for a landed pigeon/crow</div>
+                </div>
+                <div class="bh-card bh-stat">
+                    <div class="bh-stat-label">False alarms per day</div>
+                    <div class="bh-stat-value" id="stat-alarms">–</div>
+                    <div class="bh-stat-note" id="note-alarms"></div>
+                </div>
+            </div>
+
+            <div class="row g-3 mt-1">
+                <div class="col-lg-6">
+                    <section class="bh-card bh-card-pad h-100">
+                        <h2 class="bh-card-title">Decisions against labels</h2>
+                        <p class="bh-card-sub">Open a number to watch those videos.</p>
+                        <table class="bh-matrix mt-3">
+                            <thead>
+                                <tr><th></th><th scope="col">Sound decision</th><th scope="col">No sound decision</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr><th scope="row">Pigeon/crow landed</th><td data-outcome="tp" data-kind="good"></td><td data-outcome="fn" data-kind="bad"></td></tr>
+                                <tr><th scope="row">Other bird or no bird</th><td data-outcome="fp" data-kind="bad"></td><td data-outcome="tn" data-kind="good"></td></tr>
+                                <tr class="bh-matrix-aside"><th scope="row">Pigeon/crow passing</th><td data-outcome="passing_triggered"></td><td data-outcome="passing_quiet"></td></tr>
+                            </tbody>
+                        </table>
+                        <p class="bh-card-sub mt-2" id="unsure"></p>
+                    </section>
+                </div>
+                <div class="col-lg-6">
+                    <section class="bh-card bh-card-pad h-100">
+                        <h2 class="bh-card-title">Where the mistakes come from</h2>
+                        <p class="bh-card-sub">Missed landed pigeons/crows, by what the detector saw</p>
+                        <ul class="bh-breakdown" id="misses"></ul>
+                        <p class="bh-card-sub mt-3">False alarms, by label</p>
+                        <ul class="bh-breakdown" id="false-alarms"></ul>
+                    </section>
+                </div>
+            </div>
+
+            <section class="bh-card bh-card-pad mt-3">
+                <h2 class="bh-card-title">If the sound needed a different track length</h2>
+                <p class="bh-card-sub">Recall and false positive rate for each minimum number of detections, recomputed from the same videos. The marked value is the current setting.</p>
+                <div class="bh-legend" aria-hidden="true">
+                    <span><i style="background: var(--bh-series-1)"></i>Recall</span>
+                    <span><i style="background: var(--bh-series-2)"></i>False positive rate</span>
+                </div>
+                <div class="bh-chart mt-2" id="sweep-chart"></div>
+                <details class="mt-2 small">
+                    <summary class="text-secondary">Show as a table</summary>
+                    <table class="bh-table mt-2">
+                        <thead><tr><th class="num">Detections</th><th class="num">Recall</th><th class="num">FPR</th><th class="num">Precision</th><th class="num">False alarms per day</th></tr></thead>
+                        <tbody id="sweep-table"></tbody>
+                    </table>
+                </details>
+            </section>
+
+            <div class="row g-3 mt-1">
+                <div class="col-xl-6">
+                    <section class="bh-card bh-table-card h-100">
+                        <div class="bh-card-pad pb-2"><h2 class="bh-card-title">By week</h2></div>
+                        <div class="bh-table-scroll">
+                            <table class="bh-table">
+                                <thead><tr><th>Week of</th><th class="num">TP</th><th class="num">FP</th><th class="num">FN</th><th class="num">TN</th><th class="num">Recall</th><th class="num">FPR</th></tr></thead>
+                                <tbody id="weekly"></tbody>
+                            </table>
+                        </div>
+                    </section>
+                </div>
+                <div class="col-xl-6">
+                    <section class="bh-card bh-table-card h-100">
+                        <div class="bh-card-pad pb-2"><h2 class="bh-card-title">By model</h2></div>
+                        <div class="bh-table-scroll">
+                            <table class="bh-table">
+                                <thead><tr><th>Model</th><th class="num">Videos</th><th class="num">Recall</th><th class="num">FPR</th><th class="num">Precision</th></tr></thead>
+                                <tbody id="by-model"></tbody>
+                            </table>
+                        </div>
+                    </section>
+                </div>
+            </div>
+            <p class="bh-card-sub mt-3" id="legacy"></p>
+        </div>
+    </main>
+
+    <script>
+        const $ = id => document.getElementById(id);
+        const pct = value => value == null ? "–" : `${Math.round(value * 100)} %`;
+        const interval = m => m.n ? `95 %: ${Math.round(m.low * 100)}–${pct(m.high)}, from ${m.n} ${m.n === 1 ? "video" : "videos"}` : "No videos yet";
+        let days = 0;
+
+        function rangeStart() {
+            if (!days) return null;
+            const start = new Date();
+            start.setHours(0, 0, 0, 0);
+            start.setDate(start.getDate() - (days - 1));
+            return start;
+        }
+
+        function reviewLink(outcome, text) {
+            const a = document.createElement("a");
+            a.href = `/review.html?status=all&source=review&outcome=${outcome}`;
+            a.textContent = text;
+            return a;
+        }
+
+        function breakdown(list, entries) {
+            list.replaceChildren(...entries.map(([name, count, note, outcome]) => {
+                const li = document.createElement("li");
+                const label = document.createElement("span");
+                label.innerHTML = `<b></b><small></small>`;
+                label.querySelector("b").textContent = name;
+                label.querySelector("small").textContent = note;
+                const value = outcome && count ? reviewLink(outcome, count) : document.createTextNode(count);
+                const num = document.createElement("span");
+                num.className = "num";
+                num.append(value);
+                li.append(label, num);
+                return li;
+            }));
+        }
+
+        function drawSweep(sweep, current) {
+            const host = $("sweep-chart");
+            host.replaceChildren();
+            const width = 760, height = 260, margin = { top: 14, right: 20, bottom: 36, left: 44 };
+            const x = d3.scaleLinear().domain(d3.extent(sweep, d => d.k)).range([margin.left, width - margin.right]);
+            const y = d3.scaleLinear().domain([0, 1]).range([height - margin.bottom, margin.top]);
+            const svg = d3.select(host).append("svg").attr("viewBox", `0 0 ${width} ${height}`)
+                .attr("role", "img").attr("aria-label", "Recall and false positive rate by minimum number of detections");
+            svg.append("g").attr("class", "grid").attr("transform", `translate(${margin.left},0)`)
+                .call(d3.axisLeft(y).ticks(4).tickSize(-(width - margin.left - margin.right)).tickFormat(""));
+            svg.append("g").attr("class", "axis").attr("transform", `translate(0,${height - margin.bottom})`)
+                .call(d3.axisBottom(x).ticks(sweep.length).tickFormat(d3.format("d")));
+            svg.append("g").attr("class", "axis").attr("transform", `translate(${margin.left},0)`)
+                .call(d3.axisLeft(y).ticks(4).tickFormat(d3.format(".0%")));
+            svg.append("text").attr("class", "bh-axis-title").attr("x", width - margin.right).attr("y", height - 4)
+                .attr("text-anchor", "end").text("Detections needed for the sound →");
+            if (current) {
+                svg.append("line").attr("class", "bh-current").attr("x1", x(current)).attr("x2", x(current))
+                    .attr("y1", margin.top).attr("y2", height - margin.bottom);
+                svg.append("text").attr("class", "bh-current-label").attr("x", x(current) + 6).attr("y", margin.top + 10)
+                    .text("now");
+            }
+            const series = [
+                { key: "recall", name: "Recall", color: "var(--bh-series-1)" },
+                { key: "fpr", name: "FPR", color: "var(--bh-series-2)" },
+            ];
+            for (const s of series) {
+                const points = sweep.filter(d => d[s.key].value != null);
+                svg.append("path").datum(points).attr("fill", "none").attr("stroke", s.color).attr("stroke-width", 2)
+                    .attr("d", d3.line().x(d => x(d.k)).y(d => y(d[s.key].value)));
+                svg.selectAll(null).data(points).join("circle").attr("cx", d => x(d.k)).attr("cy", d => y(d[s.key].value))
+                    .attr("r", 4).attr("fill", s.color).attr("stroke", "var(--bh-surface)").attr("stroke-width", 2);
+            }
+            // Hover: one column per k.
+            const tooltip = d3.select(host).append("div").attr("class", "bh-tooltip");
+            const step = sweep.length > 1 ? x(sweep[1].k) - x(sweep[0].k) : 40;
+            const guide = svg.append("line").attr("class", "bh-hover").attr("y1", margin.top).attr("y2", height - margin.bottom).style("opacity", 0);
+            svg.selectAll(null).data(sweep).join("rect")
+                .attr("x", d => x(d.k) - step / 2).attr("y", margin.top).attr("width", step).attr("height", height - margin.top - margin.bottom)
+                .attr("fill", "transparent")
+                .on("mouseenter", (event, d) => {
+                    guide.attr("x1", x(d.k)).attr("x2", x(d.k)).style("opacity", 1);
+                    tooltip.html(`<b>${d.k} detections</b><br>Recall ${pct(d.recall.value)}<br>FPR ${pct(d.fpr.value)}<br>False alarms/day ${d.false_alarms_per_day == null ? "–" : d.false_alarms_per_day.toFixed(1)}`)
+                        .style("opacity", 1);
+                })
+                .on("mousemove", event => {
+                    const [px, py] = d3.pointer(event, host);
+                    tooltip.style("left", `${Math.min(px + 12, host.clientWidth - 160)}px`).style("top", `${py - 10}px`);
+                })
+                .on("mouseleave", () => { guide.style("opacity", 0); tooltip.style("opacity", 0); });
+            // Direct labels beside the first point, pushed apart when they meet.
+            const first = sweep[0];
+            const placed = series.filter(s => first[s.key].value != null)
+                .map(s => ({ name: s.name, y: y(first[s.key].value) - 10 }))
+                .sort((a, b) => a.y - b.y);
+            if (placed.length === 2 && placed[1].y - placed[0].y < 16) {
+                const mid = (placed[0].y + placed[1].y) / 2;
+                placed[0].y = mid - 8;
+                placed[1].y = mid + 22;
+            }
+            for (const label of placed) {
+                svg.append("text").attr("class", "bh-line-label").attr("x", x(first.k) + 8)
+                    .attr("y", Math.max(margin.top + 10, Math.min(label.y, height - margin.bottom - 6))).text(label.name);
+            }
+            $("sweep-table").replaceChildren(...sweep.map(d => {
+                const tr = document.createElement("tr");
+                if (d.k === current) tr.className = "bh-row-current";
+                for (const text of [d.k, pct(d.recall.value), pct(d.fpr.value), pct(d.precision.value),
+                    d.false_alarms_per_day == null ? "–" : d.false_alarms_per_day.toFixed(1)]) {
+                    const td = document.createElement("td");
+                    td.className = "num";
+                    td.textContent = text;
+                    tr.append(td);
+                }
+                return tr;
+            }));
+        }
+
+        function rows(tbody, list, columns, emptyText) {
+            if (!list.length) {
+                tbody.innerHTML = `<tr><td colspan="${columns(null).length}" class="bh-empty"></td></tr>`;
+                tbody.querySelector("td").textContent = emptyText;
+                return;
+            }
+            tbody.replaceChildren(...list.map(item => {
+                const tr = document.createElement("tr");
+                columns(item).forEach((text, i) => {
+                    const td = document.createElement("td");
+                    if (i > 0) td.className = "num";
+                    td.textContent = text;
+                    tr.append(td);
+                });
+                return tr;
+            }));
+        }
+
+        async function load() {
+            const q = new URLSearchParams();
+            const start = rangeStart();
+            if (start) q.set("start_time", bhLocalTime(start));
+            if ($("model").value) q.set("model", $("model").value);
+            let data;
+            try {
+                data = await bhJson(`/api/performance/?${q}`);
+            } catch (error) {
+                if (error.message !== "signed out") $("summary").textContent = "Could not load the numbers.";
+                return;
+            }
+            const select = $("model");
+            const chosen = select.value;
+            select.replaceChildren(new Option("All models", ""), ...data.models.map(m => new Option(m, m)));
+            select.value = data.models.includes(chosen) ? chosen : "";
+
+            const waiting = data.unreviewed ? ` · ${data.unreviewed} waiting for review` : "";
+            $("summary").textContent = `From ${data.reviewed} reviewed ${data.reviewed === 1 ? "video" : "videos"}${waiting}.`;
+            if (!data.reviewed) {
+                $("content").hidden = true;
+                const empty = $("empty");
+                empty.hidden = false;
+                empty.innerHTML = "No reviewed videos in this period yet. Label some on the <a href=\"/review.html\">Review</a> page; videos arrive while pigeonator runs in review mode.";
+                return;
+            }
+            $("empty").hidden = true;
+            $("content").hidden = false;
+            if (data.current_minimum_detections) $("k-now").textContent = data.current_minimum_detections;
+
+            for (const key of ["recall", "fpr", "precision"]) {
+                $(`stat-${key}`).textContent = pct(data[key].value);
+                $(`note-${key}`).textContent = interval(data[key]);
+            }
+            const alarms = data.false_alarms_per_day;
+            $("stat-alarms").textContent = alarms.value == null ? "–" : alarms.value.toFixed(1);
+            $("note-alarms").textContent = `${alarms.fp} false ${alarms.fp === 1 ? "alarm" : "alarms"} on ${alarms.days} ${alarms.days === 1 ? "day" : "days"} with reviewed videos`;
+
+            document.querySelectorAll(".bh-matrix td").forEach(td => {
+                const count = data.counts[td.dataset.outcome] || 0;
+                td.replaceChildren(count ? reviewLink(td.dataset.outcome, count) : document.createTextNode("0"));
+            });
+            $("unsure").textContent = data.counts.unsure ? `${data.counts.unsure} unsure ${data.counts.unsure === 1 ? "video is" : "videos are"} left out.` : "";
+
+            breakdown($("misses"), [
+                ["Never seen as pigeon/crow", data.misses.not_seen, "no bird track at all: the model missed it", "fn"],
+                ["Seen as another bird", data.misses.seen_as_other_bird, "tracked, but as the wrong class", "fn"],
+                ["Seen, but not long enough", data.misses.too_short, "a pigeon/crow track that stayed below the threshold", "fn"],
+            ]);
+            breakdown($("false-alarms"), [
+                ["Other bird", data.fp_by_label.other_bird, "taken for a pigeon or crow", "fp"],
+                ["No bird", data.fp_by_label.no_bird, "wind, light, people, …", "fp"],
+                ["Passing pigeon/crow", data.counts.passing_triggered, "counted on its own, not as a false alarm", "passing_triggered"],
+            ]);
+
+            drawSweep(data.sweep, data.current_minimum_detections);
+            rows($("weekly"), data.weekly.slice().reverse(), w => w ? [
+                new Date(w.week_start + "T00:00").toLocaleDateString([], { dateStyle: "medium" }),
+                w.counts.tp, w.counts.fp, w.counts.fn, w.counts.tn, pct(w.recall.value), pct(w.fpr.value),
+            ] : Array(7), "No weeks yet.");
+            rows($("by-model"), data.by_model, m => m ? [
+                m.model, m.counts.tp + m.counts.fp + m.counts.fn + m.counts.tn,
+                pct(m.recall.value), pct(m.fpr.value), pct(m.precision.value),
+            ] : Array(5), "No models yet.");
+            $("legacy").textContent = data.legacy && (data.legacy.tp + data.legacy.fp)
+                ? `Before review mode: ${pct(data.legacy.precision.value)} of ${data.legacy.tp + data.legacy.fp} reviewed recordings were for a landed pigeon/crow (precision only: misses weren't recorded then).`
+                : "";
+        }
+
+        document.querySelectorAll("#range button").forEach(button => button.addEventListener("click", () => {
+            days = Number(button.dataset.days);
+            document.querySelectorAll("#range button").forEach(b => b.setAttribute("aria-pressed", String(b === button)));
+            load();
+        }));
+        $("model").addEventListener("change", load);
+        load();
+    </script>
+</body>
+
+</html>

@@ -167,6 +167,22 @@ def current_session(request: Request, settings: Settings, users: HtpasswdFile) -
     return body
 
 
+def request_user(request: Request, settings: Settings) -> Optional[str]:
+    """Who sent the request: the signed-in user, or the Basic auth user."""
+    users = password_file(settings.htpasswd_file)
+    if users is not None:
+        session = current_session(request, settings, users)
+        if session is not None:
+            return session["u"]
+    header = request.headers.get("authorization", "")
+    if header.lower().startswith("basic "):
+        try:
+            return base64.b64decode(header[6:]).decode("utf-8").split(":", 1)[0] or None
+        except (ValueError, UnicodeDecodeError):
+            return None
+    return None
+
+
 # --- Basic credentials (pigeonator) ------------------------------------------
 
 

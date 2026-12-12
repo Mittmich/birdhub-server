@@ -40,6 +40,53 @@ pictures only while someone has the page open:
 
 The live state is kept in the API process, so the API runs as one worker.
 
+## Review and AI performance
+
+When pigeonator runs in review mode (`PGN_REVIEW=1`), it uploads videos of
+motion as well as of detections. Each upload has a `review_meta` summary of
+what it decided, stored in `recording_predictions`. Uploads without one are
+"before review mode" (legacy) recordings.
+
+**Review** (`/review.html`) shows the waiting videos, oldest first. Label each
+one with a key:
+
+| Key | Label | Counts as |
+|---|---|---|
+| 1 | Pigeon/crow landed: sat or walked on the balcony | positive |
+| 2 | Pigeon/crow passing: flew through, or only a moment | counted on its own |
+| 3 | Other bird | negative |
+| 4 | No bird | negative |
+| 0 | Unsure | left out |
+
+The system's decision stays hidden until you've labelled a video, so it doesn't
+sway you. Labels are stored in `recording_reviews` and can be changed or
+removed later.
+
+**AI performance** (`/performance.html`) measures the *sound decision*: a
+pigeon or crow track reaching `minimum_detections`.
+- Recall (TPR), false positive rate, precision, and false alarms per day, each
+  with a 95 % Wilson interval.
+- The confusion matrix. Each cell opens its videos on the Review page.
+- Why landed birds were missed:
+  - never seen
+  - seen as another bird
+  - seen, but the track stayed too short
+- What other `minimum_detections` values would have done. This uses each
+  video's longest pigeon/crow track, including tracks below consensus.
+- Breakdowns by week and by model.
+
+Passing pigeons that triggered the sound are shown on their own, not as false
+alarms. Legacy recordings only add a precision figure, since misses weren't
+recorded then.
+
+API, under `/api`:
+- `GET /review/recordings` (filters: status, source, trigger, outcome, label, time)
+- `GET`/`PUT`/`DELETE /review/recordings/{id}`
+- `GET /review/summary`
+- `GET /performance/`
+
+The code is in `app/routes/review.py` and `app/data/performance.py`.
+
 ## Pi health
 
 pigeonator reports on itself to `POST /api/diagnostics/` (with the same Basic
