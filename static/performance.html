@@ -96,8 +96,8 @@
                 <h2 class="bh-card-title">If the sound needed a different track length</h2>
                 <p class="bh-card-sub">Recall and false positive rate for each minimum number of detections, recomputed from the same videos. The marked value is the current setting.</p>
                 <div class="bh-legend" aria-hidden="true">
-                    <span><i style="background: var(--bh-series-1)"></i>Recall</span>
-                    <span><i style="background: var(--bh-series-2)"></i>False positive rate</span>
+                    <span><i></i>Recall</span>
+                    <span><i class="is-dashed"></i>False positive rate</span>
                 </div>
                 <div class="bh-chart mt-2" id="sweep-chart"></div>
                 <details class="mt-2 small">
@@ -176,8 +176,14 @@
 
         function drawSweep(sweep, current) {
             const host = $("sweep-chart");
+            bhResponsive(host, width => drawSweepChart(host, sweep, current, width));
+            drawSweepTable(sweep, current);
+        }
+
+        function drawSweepChart(host, sweep, current, width) {
             host.replaceChildren();
-            const width = 760, height = 260, margin = { top: 14, right: 20, bottom: 36, left: 44 };
+            // The right margin holds the line labels.
+            const height = width < 420 ? 220 : 260, margin = { top: 14, right: 60, bottom: 36, left: 44 };
             const x = d3.scaleLinear().domain(d3.extent(sweep, d => d.k)).range([margin.left, width - margin.right]);
             const y = d3.scaleLinear().domain([0, 1]).range([height - margin.bottom, margin.top]);
             const svg = d3.select(host).append("svg").attr("viewBox", `0 0 ${width} ${height}`)
@@ -198,11 +204,12 @@
             }
             const series = [
                 { key: "recall", name: "Recall", color: "var(--bh-series-1)" },
-                { key: "fpr", name: "FPR", color: "var(--bh-series-2)" },
+                { key: "fpr", name: "FPR", color: "var(--bh-series-2)", dash: "5 4" },
             ];
             for (const s of series) {
                 const points = sweep.filter(d => d[s.key].value != null);
                 svg.append("path").datum(points).attr("fill", "none").attr("stroke", s.color).attr("stroke-width", 2)
+                    .attr("stroke-dasharray", s.dash || null)
                     .attr("d", d3.line().x(d => x(d.k)).y(d => y(d[s.key].value)));
                 svg.selectAll(null).data(points).join("circle").attr("cx", d => x(d.k)).attr("cy", d => y(d[s.key].value))
                     .attr("r", 4).attr("fill", s.color).attr("stroke", "var(--bh-surface)").attr("stroke-width", 2);
@@ -224,20 +231,24 @@
                     tooltip.style("left", `${Math.min(px + 12, host.clientWidth - 160)}px`).style("top", `${py - 10}px`);
                 })
                 .on("mouseleave", () => { guide.style("opacity", 0); tooltip.style("opacity", 0); });
-            // Direct labels beside the first point, pushed apart when they meet.
-            const first = sweep[0];
-            const placed = series.filter(s => first[s.key].value != null)
-                .map(s => ({ name: s.name, y: y(first[s.key].value) - 10 }))
-                .sort((a, b) => a.y - b.y);
-            if (placed.length === 2 && placed[1].y - placed[0].y < 16) {
+            // Labels at the end of each line, in the right margin, pushed apart when they meet.
+            const placed = series.map(s => {
+                const last = sweep.filter(d => d[s.key].value != null).pop();
+                return last && { name: s.name, x: x(last.k), y: y(last[s.key].value) + 4 };
+            }).filter(Boolean).sort((a, b) => a.y - b.y);
+            const GAP = 14;
+            if (placed.length === 2 && placed[1].y - placed[0].y < GAP) {
                 const mid = (placed[0].y + placed[1].y) / 2;
-                placed[0].y = mid - 8;
-                placed[1].y = mid + 22;
+                placed[0].y = mid - GAP / 2;
+                placed[1].y = mid + GAP / 2;
             }
             for (const label of placed) {
-                svg.append("text").attr("class", "bh-line-label").attr("x", x(first.k) + 8)
-                    .attr("y", Math.max(margin.top + 10, Math.min(label.y, height - margin.bottom - 6))).text(label.name);
+                svg.append("text").attr("class", "bh-line-label").attr("x", label.x + 10)
+                    .attr("y", Math.max(margin.top + 10, Math.min(label.y, height - margin.bottom - 4))).text(label.name);
             }
+        }
+
+        function drawSweepTable(sweep, current) {
             $("sweep-table").replaceChildren(...sweep.map(d => {
                 const tr = document.createElement("tr");
                 if (d.k === current) tr.className = "bh-row-current";

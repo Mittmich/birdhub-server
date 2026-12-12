@@ -25,6 +25,29 @@ function bhFormatDateTime(date) {
     return date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 }
 
+// Shorter, for rows in a list: the year only when it is not this year.
+function bhFormatListTime(date) {
+    const year = date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" };
+    return date.toLocaleString([], { ...year, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+// Draw a chart at the width it has on the page, so its text stays at its real
+// size on a phone, and again when that width changes.
+function bhResponsive(container, draw) {
+    let drawn = 0;
+    const run = () => {
+        const style = getComputedStyle(container);
+        const width = Math.floor(container.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
+        if (width <= 0 || width === drawn) return;
+        drawn = width;
+        draw(width);
+    };
+    container.bhObserver?.disconnect();
+    container.bhObserver = new ResizeObserver(() => requestAnimationFrame(run));
+    container.bhObserver.observe(container);
+    run();
+}
+
 document.addEventListener("DOMContentLoaded", () => {
     // Mark the current page in the navigation.
     const here = location.pathname === "/" ? "/index.html" : location.pathname;

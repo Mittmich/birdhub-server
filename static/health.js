@@ -115,6 +115,10 @@ function renderStatus(status) {
 
 function drawLineChart(spec, history) {
     const container = document.getElementById(spec.id);
+    bhResponsive(container, width => drawLineChartAt(container, spec, history, width));
+}
+
+function drawLineChartAt(container, spec, history, chartWidth) {
     container.replaceChildren();
     container.append(el("h3", { class: "chart-title" }, `${spec.title} (${spec.unit})`));
     const points = history
@@ -126,7 +130,7 @@ function drawLineChart(spec, history) {
     }
 
     const margin = { top: 12, right: 16, bottom: 28, left: 44 };
-    const width = 560, height = 220;
+    const width = chartWidth, height = chartWidth < 420 ? 200 : 220;
     const innerWidth = width - margin.left - margin.right;
     const innerHeight = height - margin.top - margin.bottom;
     const end = new Date();
@@ -145,7 +149,7 @@ function drawLineChart(spec, history) {
     g.append("g").attr("class", "grid")
         .call(d3.axisLeft(y).ticks(4).tickSize(-innerWidth).tickFormat(""));
     g.append("g").attr("class", "axis").attr("transform", `translate(0,${innerHeight})`)
-        .call(d3.axisBottom(x).ticks(5).tickSizeOuter(0));
+        .call(d3.axisBottom(x).ticks(Math.max(2, Math.min(5, Math.floor(innerWidth / 80)))).tickSizeOuter(0));
     g.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(4).tickSizeOuter(0));
 
     if (spec.reference && spec.reference.value <= y.domain()[1]) {
