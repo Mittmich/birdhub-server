@@ -168,6 +168,12 @@ def test_recordings_have_a_kind(client, tmp_upload_folder):
     bird_quiet = upload(client, "2026-12-12T11:00:00",
                         **motion(tracks=[{"class": "Sparrow", "detections": 6, "confidence": 0.7}]))
     review_sound = upload(client, "2026-12-12T12:00:00", **motion(predicted=True, longest=6, effector_actions=1))
+    # Old recordings: a pigeon detected 3 s before the stored start, or only a sparrow.
+    old_pigeon = upload(client, "2026-07-01T10:00:00")
+    old_sparrow = upload(client, "2026-07-01T11:00:00")
+    for cls, ts in (("Pigeon", "2026-07-01T09:59:57"), ("Sparrow", "2026-07-01T10:59:57")):
+        assert client.post("/detections/", json={"detections": [
+            {"detected_class": cls, "detection_timestamp": ts, "confidence": 0.8}]}).status_code == 200
     # The sound for the first recording, as pigeonator posts it.
     response = client.post("/effectorAction/", json={
         "action": "effect_activated", "action_metadata": "{}",
@@ -176,8 +182,9 @@ def test_recordings_have_a_kind(client, tmp_upload_folder):
 
     kinds = {r["id"]: r["kind"] for r in client.get("/recordings/").json()}
     assert kinds == {legacy_sound: "sound", legacy_quiet: "bird", motion_only: "motion",
-                     bird_quiet: "bird", review_sound: "sound"}
-    assert sorted(r["id"] for r in client.get("/recordings/?kind=sound").json()) == [legacy_sound, review_sound]
+                     bird_quiet: "bird", review_sound: "sound", old_pigeon: "sound", old_sparrow: "bird"}
+    assert sorted(r["id"] for r in client.get("/recordings/?kind=sound").json()) == [
+        legacy_sound, review_sound, old_pigeon]
     assert sorted(r["id"] for r in client.get("/recordings/?kind=bird,motion").json()) == [
-        legacy_quiet, motion_only, bird_quiet]
+        legacy_quiet, motion_only, bird_quiet, old_sparrow]
     assert client.get("/recordings/?kind=loud").status_code == 422

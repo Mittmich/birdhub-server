@@ -53,22 +53,36 @@ def get_recordings(
 
 
 RECORDING_KINDS = ("sound", "bird", "motion")
+# The old Python pigeonator's sound reports never reached the database (it sent
+# action_metadata as an object; the schema wants a string). It played the sound
+# for every detection of these classes (apart from a cooldown), so for
+# recordings without a sound report such a detection stands in for it.
+SOUND_CLASSES = {"pigeon", "crow"}
+# It stored a recording's start 2-4 s after the detection that started it.
+DETECTION_LEAD = datetime.timedelta(seconds=10)
+SLACK = datetime.timedelta(seconds=1)
 
 
-def _recording_kind(recording, prediction, sound_times) -> str:
-    """sound: the sound played; bird: a bird was confirmed, no sound;
-    motion: review mode recorded motion without a confirmed bird."""
+def _any_within(times, start, end) -> bool:
     from bisect import bisect_left
 
-    slack = datetime.timedelta(seconds=1)
-    start = recording.recording_timestamp - slack
-    end = (recording.recording_end_timestamp or recording.recording_timestamp) + slack
-    i = bisect_left(sound_times, start)
-    if (prediction is not None and (prediction.effector_actions or 0) > 0) or (
-            i < len(sound_times) and sound_times[i] <= end):
+    i = bisect_left(times, start)
+    return i < len(times) and times[i] <= end
+
+
+def _recording_kind(recording, prediction, sound_times, target_detection_times) -> str:
+    """sound: the sound played; bird: a bird was confirmed, no sound;
+    motion: review mode recorded motion without a confirmed bird."""
+    start = recording.recording_timestamp
+    end = recording.recording_end_timestamp or start
+    if (prediction is not None and (prediction.effector_actions or 0) > 0) or _any_within(
+            sound_times, start - SLACK, end + SLACK):
         return "sound"
     if prediction is None:
-        return "bird"  # from before review mode: recorded because of a detection
+        # From before review mode: recorded because of a detection.
+        if _any_within(target_detection_times, start - DETECTION_LEAD, end + SLACK):
+            return "sound"
+        return "bird"
     try:
         summary = json.loads(prediction.raw or "{}")
     except ValueError:
@@ -98,13 +112,19 @@ def get_recordings_with_kind(db: Session, start_time: datetime.datetime, end_tim
         .filter(models.EffectorAction.action_timestamp <= last)
         .all() if t is not None
     )
+    target_detection_times = sorted(
+        t for (t, cls) in db.query(models.Detection.detection_timestamp, models.Detection.detected_class)
+        .filter(models.Detection.detection_timestamp >= first - DETECTION_LEAD)
+        .filter(models.Detection.detection_timestamp <= last)
+        .all() if t is not None and (cls or "").lower() in SOUND_CLASSES
+    )
     return [
         {
             "id": recording.id,
             "recording_timestamp": recording.recording_timestamp,
             "recording_end_timestamp": recording.recording_end_timestamp,
             "recording_file_path": recording.recording_file_path,
-            "kind": _recording_kind(recording, prediction, sound_times),
+            "kind": _recording_kind(recording, prediction, sound_times, target_detection_times),
         }
         for recording, prediction in rows
     ]
