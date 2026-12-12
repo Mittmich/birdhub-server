@@ -31,42 +31,40 @@
             </div>
             </div>
         </div>
-        <section class="bh-card bh-table-card">
-            <div class="bh-table-scroll">
-                <table class="bh-table">
-                    <thead>
-                        <tr><th>Started</th><th class="d-none d-md-table-cell">Ended</th><th class="num">Length</th><th>Type</th><th><span class="visually-hidden">Video</span></th></tr>
-                    </thead>
-                    <tbody id="rows"></tbody>
-                </table>
+        <div class="bh-rec">
+            <div class="bh-rec-list">
+                <section class="bh-card bh-table-card">
+                    <div class="bh-table-scroll" id="scroller">
+                        <table class="bh-table">
+                            <thead>
+                                <tr><th>Started</th><th class="d-none d-md-table-cell">Ended</th><th class="num">Length</th><th>Type</th><th><span class="visually-hidden">Video</span></th></tr>
+                            </thead>
+                            <tbody id="rows"></tbody>
+                        </table>
+                    </div>
+                </section>
+                <div class="bh-rec-count"><span id="count"></span><span id="more" hidden>scroll for more</span></div>
             </div>
-        </section>
-    </main>
-
-    <div class="modal fade" id="player" tabindex="-1" aria-labelledby="player-title" aria-hidden="true">
-        <div class="modal-dialog modal-lg modal-dialog-centered">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h2 class="modal-title fs-5" id="player-title">Recording</h2>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-                    <video id="video" controls playsinline preload="metadata"></video>
-                </div>
-            </div>
+            <aside class="bh-rec-player" aria-label="Player">
+                <section class="bh-card bh-card-pad">
+                    <h2 class="bh-card-title" id="player-title">Player</h2>
+                    <video id="video" class="bh-rec-video" controls playsinline preload="metadata" hidden></video>
+                    <div id="no-video" class="bh-rec-video bh-rec-none">Choose a recording to play it.</div>
+                    <dl class="bh-facts" id="player-facts" hidden></dl>
+                </section>
+            </aside>
         </div>
-    </div>
+    </main>
 
     <script>
         const rows = document.getElementById("rows");
         const summary = document.getElementById("summary");
+        const scroller = document.getElementById("scroller");
         const video = document.getElementById("video");
-        const player = new bootstrap.Modal(document.getElementById("player"));
-        document.getElementById("player").addEventListener("hidden.bs.modal", () => {
-            video.pause();
-            video.removeAttribute("src");
-            video.load();
-        });
+        const noVideo = document.getElementById("no-video");
+        const playerTitle = document.getElementById("player-title");
+        const playerFacts = document.getElementById("player-facts");
+        const player = document.querySelector(".bh-rec-player");
 
         function rangeStart(days) {
             if (!days) return null;
@@ -88,16 +86,55 @@
             return td;
         }
 
-        function play(recording, started) {
+        // Show a recording in the player; start it when the user asked to play.
+        function select(recording, row, autoplay) {
+            const started = new Date(recording.recording_timestamp);
+            const ended = new Date(recording.recording_end_timestamp);
+            rows.querySelectorAll("tr[data-selected]").forEach(r => r.removeAttribute("data-selected"));
+            row.dataset.selected = "";
             // Files are stored as /app/uploads/<name>; nginx serves them at /uploads/.
             video.src = `/uploads/${recording.recording_file_path.split("/").pop()}`;
-            document.getElementById("player-title").textContent = `Recording · ${bhFormatDateTime(started)}`;
-            player.show();
-            video.play().catch(() => {});
+            video.hidden = false;
+            noVideo.hidden = true;
+            playerTitle.textContent = `${bhFormatDateTime(started)} · ${formatLength((ended - started) / 1000)}`;
+            playerFacts.replaceChildren(...[
+                ["Started", started.toLocaleTimeString([], { timeStyle: "medium" })],
+                ["Ended", ended.toLocaleTimeString([], { timeStyle: "medium" })],
+                ["Type", KINDS[recording.kind]?.[0] || recording.kind],
+            ].flatMap(([term, value]) => {
+                const dt = document.createElement("dt");
+                const dd = document.createElement("dd");
+                dt.textContent = term;
+                dd.textContent = value;
+                return [dt, dd];
+            }));
+            playerFacts.hidden = false;
+            if (autoplay) {
+                // On a phone the player is above the list: bring it into view.
+                const top = player.getBoundingClientRect().top;
+                if (top < 0 || top > window.innerHeight / 2) player.scrollIntoView({ behavior: "smooth", block: "start" });
+                video.play().catch(() => {});
+            }
+        }
+
+        function clearPlayer(text) {
+            video.pause();
+            video.removeAttribute("src");
+            video.load();
+            video.hidden = true;
+            noVideo.hidden = false;
+            noVideo.textContent = text;
+            playerTitle.textContent = "Player";
+            playerFacts.hidden = true;
+        }
+
+        function updateCount(n) {
+            document.getElementById("count").textContent = n ? `${n} ${n === 1 ? "recording" : "recordings"}` : "";
+            document.getElementById("more").hidden = scroller.scrollHeight <= scroller.clientHeight + 1;
         }
 
         const KINDS = {
-            sound: ["Sound", "with sound"],
+            sound: ["With sound", "with sound"],
             bird: ["Bird, no sound", "with a bird but no sound"],
             motion: ["Motion only", "of motion only"],
         };
@@ -120,8 +157,11 @@
             const label = { 1: "today", 7: "in the last 7 days", 30: "in the last 30 days", 0: "in total" }[days];
             const what = kind ? ` ${KINDS[kind][1]}` : "";
             summary.textContent = `${recordings.length} ${recordings.length === 1 ? "recording" : "recordings"}${what} ${label}.`;
+            scroller.scrollTop = 0;
             if (recordings.length === 0) {
                 rows.innerHTML = '<tr><td colspan="5" class="bh-empty">No recordings of this type in this period.</td></tr>';
+                clearPlayer("Nothing to play.");
+                updateCount(0);
                 return;
             }
             rows.replaceChildren(...recordings.map(recording => {
@@ -129,28 +169,33 @@
                 const ended = new Date(recording.recording_end_timestamp);
                 const row = document.createElement("tr");
                 row.append(
-                    cell(bhFormatDateTime(started)),
-                    cell(ended.toLocaleTimeString([], { timeStyle: "short" }), "muted d-none d-md-table-cell"),
-                    cell(formatLength((ended - started) / 1000), "num"),
+                    cell(bhFormatListTime(started), "mono"),
+                    cell(ended.toLocaleTimeString([], { timeStyle: "short" }), "muted mono d-none d-md-table-cell"),
+                    cell(formatLength((ended - started) / 1000), "num mono"),
                 );
                 const type = cell("");
                 const pill = document.createElement("span");
                 pill.className = "bh-pill";
                 pill.dataset.kind = recording.kind;
-                pill.textContent = KINDS[recording.kind]?.[0] || recording.kind;
+                const name = document.createElement("span");
+                name.textContent = KINDS[recording.kind]?.[0] || recording.kind;
+                pill.append(name);
                 type.append(pill);
                 row.append(type);
                 const action = cell("", "text-end");
                 const button = document.createElement("button");
                 button.type = "button";
-                button.className = "btn btn-primary btn-sm";
-                button.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" style="margin: -2px 6px 0 0"><path d="M2 1.2v9.6L10.5 6z" fill="currentColor"/></svg>Play';
+                button.className = "btn btn-outline-primary btn-sm";
+                button.innerHTML = '<svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true" style="margin-top: -2px"><path d="M2 1.2v9.6L10.5 6z" fill="currentColor"/></svg><span class="bh-play-text">Play</span>';
                 button.setAttribute("aria-label", `Play the recording from ${bhFormatDateTime(started)}`);
-                button.addEventListener("click", () => play(recording, started));
                 action.append(button);
                 row.append(action);
+                // The whole row plays the recording; the button is there for the keyboard.
+                row.addEventListener("click", () => select(recording, row, true));
                 return row;
             }));
+            select(recordings[0], rows.firstElementChild, false);
+            updateCount(recordings.length);
         }
 
         document.querySelectorAll("#range button").forEach(button => {

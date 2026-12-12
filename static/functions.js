@@ -19,8 +19,8 @@ function barPath(x, y, width, height) {
 function drawBarChart(container, periods, options) {
     const root = d3.select(container);
     root.selectAll("*").remove();
-    const width = 560, height = 260;
-    const margin = { top: 12, right: 8, bottom: 28, left: 36 };
+    const width = options.width || 560, height = width < 420 ? 220 : 260;
+    const margin = { top: 12, right: 18, bottom: 28, left: 36 };
     const innerWidth = width - margin.left - margin.right;
     const innerHeight = height - margin.top - margin.bottom;
 
@@ -39,7 +39,9 @@ function drawBarChart(container, periods, options) {
         .call(d3.axisLeft(y).tickValues(yTicks).tickSize(-innerWidth).tickFormat(""));
     g.append("g").attr("class", "axis")
         .call(d3.axisLeft(y).tickValues(yTicks).tickFormat(d3.format("d")).tickPadding(8));
-    const every = Math.ceil(periods.length / options.maxLabels);
+    // Room for each label, so they never run into each other.
+    const maxLabels = Math.max(2, Math.min(options.maxLabels, Math.floor(innerWidth / options.labelWidth)));
+    const every = Math.ceil(periods.length / maxLabels);
     g.append("g").attr("class", "axis").attr("transform", `translate(0,${innerHeight})`)
         .call(d3.axisBottom(x).tickPadding(8)
             .tickValues(periods.filter((d, i) => (periods.length - 1 - i) % every === 0).map(d => d.date))
@@ -86,7 +88,8 @@ async function drawDetectionChart(container, { interval, start, end, ...options 
     const until = d3.timeDay.offset(d3.timeDay.floor(end), 1);
     try {
         const data = await bhJson(`/api/detections/aggregates/?start=${day(start)}&end=${day(until)}&interval=${interval}`);
-        drawBarChart(container, fillPeriods(data, start, end, interval), options);
+        const periods = fillPeriods(data, start, end, interval);
+        bhResponsive(container, width => drawBarChart(container, periods, { ...options, width }));
     } catch (error) {
         if (error.message !== "signed out") {
             container.innerHTML = '<p class="bh-empty">Could not load detections.</p>';
@@ -98,7 +101,7 @@ function drawTwoWeekGraph(container, table) {
     const end = new Date();
     const start = d3.timeDay.offset(d3.timeDay.floor(end), -13);
     return drawDetectionChart(container, {
-        interval: "day", start, end, table, maxLabels: 7,
+        interval: "day", start, end, table, maxLabels: 7, labelWidth: 64,
         label: "Detections per day over the last two weeks",
         tickFormat: d3.timeFormat("%-d %b"),
         tooltipFormat: d3.timeFormat("%a %-d %b"),
@@ -109,7 +112,7 @@ function drawSixMonthsGraph(container, table) {
     const end = new Date();
     const start = d3.timeMonth.offset(d3.timeMonth.floor(end), -5);
     return drawDetectionChart(container, {
-        interval: "month", start, end, table, maxLabels: 6,
+        interval: "month", start, end, table, maxLabels: 6, labelWidth: 40,
         label: "Detections per month over the last six months",
         tickFormat: d3.timeFormat("%b"),
         tooltipFormat: d3.timeFormat("%B %Y"),

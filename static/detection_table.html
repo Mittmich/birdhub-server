@@ -72,14 +72,14 @@
             }
             rows.replaceChildren(...detections.map(d => {
                 const row = document.createElement("tr");
-                row.append(cell(bhFormatDateTime(new Date(d.detection_timestamp))));
+                row.append(cell(bhFormatListTime(new Date(d.detection_timestamp)), "mono"));
                 const bird = cell("");
                 const pill = document.createElement("span");
                 pill.className = "bh-pill";
                 pill.dataset.class = d.detected_class;
                 pill.textContent = d.detected_class;
                 bird.append(pill);
-                row.append(bird, cell(`${Math.round(d.confidence * 100)} %`, "num"));
+                row.append(bird, cell(`${Math.round(d.confidence * 100)} %`, "num mono"));
                 return row;
             }));
         }
