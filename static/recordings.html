@@ -16,18 +16,26 @@
                 <h1>Recordings</h1>
                 <p id="summary">Loading…</p>
             </div>
+            <div class="d-flex flex-wrap gap-2">
+            <div class="bh-segmented" role="group" aria-label="Type of recording" id="kinds">
+                <button type="button" data-kind="sound" aria-pressed="true">With sound</button>
+                <button type="button" data-kind="bird" aria-pressed="false">Bird, no sound</button>
+                <button type="button" data-kind="motion" aria-pressed="false">Motion only</button>
+                <button type="button" data-kind="" aria-pressed="false">All</button>
+            </div>
             <div class="bh-segmented" role="group" aria-label="Time range" id="range">
                 <button type="button" data-days="1" aria-pressed="true">Today</button>
                 <button type="button" data-days="7" aria-pressed="false">7 days</button>
                 <button type="button" data-days="30" aria-pressed="false">30 days</button>
                 <button type="button" data-days="0" aria-pressed="false">All</button>
             </div>
+            </div>
         </div>
         <section class="bh-card bh-table-card">
             <div class="bh-table-scroll">
                 <table class="bh-table">
                     <thead>
-                        <tr><th>Started</th><th>Ended</th><th class="num">Length</th><th><span class="visually-hidden">Video</span></th></tr>
+                        <tr><th>Started</th><th class="d-none d-md-table-cell">Ended</th><th class="num">Length</th><th>Type</th><th><span class="visually-hidden">Video</span></th></tr>
                     </thead>
                     <tbody id="rows"></tbody>
                 </table>
@@ -88,20 +96,32 @@
             video.play().catch(() => {});
         }
 
-        async function load(days) {
+        const KINDS = {
+            sound: ["Sound", "with sound"],
+            bird: ["Bird, no sound", "with a bird but no sound"],
+            motion: ["Motion only", "of motion only"],
+        };
+        let days = 1;
+        let kind = "sound";
+
+        async function load() {
             const start = rangeStart(days);
+            const q = new URLSearchParams();
+            if (start) q.set("start_time", bhLocalTime(start));
+            if (kind) q.set("kind", kind);
             let recordings;
             try {
-                recordings = await bhJson(`/api/recordings/${start ? `?start_time=${bhLocalTime(start)}` : ""}`);
+                recordings = await bhJson(`/api/recordings/?${q}`);
             } catch (error) {
                 if (error.message !== "signed out") summary.textContent = "Could not load recordings.";
                 return;
             }
             recordings.sort((a, b) => b.recording_timestamp.localeCompare(a.recording_timestamp));
             const label = { 1: "today", 7: "in the last 7 days", 30: "in the last 30 days", 0: "in total" }[days];
-            summary.textContent = `${recordings.length} ${recordings.length === 1 ? "recording" : "recordings"} ${label}.`;
+            const what = kind ? ` ${KINDS[kind][1]}` : "";
+            summary.textContent = `${recordings.length} ${recordings.length === 1 ? "recording" : "recordings"}${what} ${label}.`;
             if (recordings.length === 0) {
-                rows.innerHTML = '<tr><td colspan="4" class="bh-empty">No recordings in this period.</td></tr>';
+                rows.innerHTML = '<tr><td colspan="5" class="bh-empty">No recordings of this type in this period.</td></tr>';
                 return;
             }
             rows.replaceChildren(...recordings.map(recording => {
@@ -110,9 +130,16 @@
                 const row = document.createElement("tr");
                 row.append(
                     cell(bhFormatDateTime(started)),
-                    cell(ended.toLocaleTimeString([], { timeStyle: "short" }), "muted"),
+                    cell(ended.toLocaleTimeString([], { timeStyle: "short" }), "muted d-none d-md-table-cell"),
                     cell(formatLength((ended - started) / 1000), "num"),
                 );
+                const type = cell("");
+                const pill = document.createElement("span");
+                pill.className = "bh-pill";
+                pill.dataset.kind = recording.kind;
+                pill.textContent = KINDS[recording.kind]?.[0] || recording.kind;
+                type.append(pill);
+                row.append(type);
                 const action = cell("", "text-end");
                 const button = document.createElement("button");
                 button.type = "button";
@@ -129,10 +156,18 @@
         document.querySelectorAll("#range button").forEach(button => {
             button.addEventListener("click", () => {
                 document.querySelectorAll("#range button").forEach(b => b.setAttribute("aria-pressed", String(b === button)));
-                load(Number(button.dataset.days));
+                days = Number(button.dataset.days);
+                load();
             });
         });
-        load(1);
+        document.querySelectorAll("#kinds button").forEach(button => {
+            button.addEventListener("click", () => {
+                document.querySelectorAll("#kinds button").forEach(b => b.setAttribute("aria-pressed", String(b === button)));
+                kind = button.dataset.kind;
+                load();
+            });
+        });
+        load();
     </script>
 </body>
 

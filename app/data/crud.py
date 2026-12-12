@@ -52,6 +52,64 @@ def get_recordings(
     )
 
 
+RECORDING_KINDS = ("sound", "bird", "motion")
+
+
+def _recording_kind(recording, prediction, sound_times) -> str:
+    """sound: the sound played; bird: a bird was confirmed, no sound;
+    motion: review mode recorded motion without a confirmed bird."""
+    from bisect import bisect_left
+
+    slack = datetime.timedelta(seconds=1)
+    start = recording.recording_timestamp - slack
+    end = (recording.recording_end_timestamp or recording.recording_timestamp) + slack
+    i = bisect_left(sound_times, start)
+    if (prediction is not None and (prediction.effector_actions or 0) > 0) or (
+            i < len(sound_times) and sound_times[i] <= end):
+        return "sound"
+    if prediction is None:
+        return "bird"  # from before review mode: recorded because of a detection
+    try:
+        summary = json.loads(prediction.raw or "{}")
+    except ValueError:
+        summary = {}
+    if prediction.predicted_positive or (isinstance(summary, dict) and summary.get("tracks")):
+        return "bird"
+    return "motion"
+
+
+def get_recordings_with_kind(db: Session, start_time: datetime.datetime, end_time: datetime.datetime):
+    """Recordings, newest first, each with its kind (see _recording_kind)."""
+    rows = (
+        db.query(models.Recording, models.RecordingPrediction)
+        .outerjoin(models.RecordingPrediction, models.RecordingPrediction.recording_id == models.Recording.id)
+        .filter(models.Recording.recording_timestamp >= start_time)
+        .filter(models.Recording.recording_timestamp <= end_time)
+        .order_by(models.Recording.recording_timestamp.desc())
+        .all()
+    )
+    if not rows:
+        return []
+    first = min(r.recording_timestamp for r, _ in rows) - datetime.timedelta(seconds=1)
+    last = max((r.recording_end_timestamp or r.recording_timestamp) for r, _ in rows) + datetime.timedelta(seconds=1)
+    sound_times = sorted(
+        t for (t,) in db.query(models.EffectorAction.action_timestamp)
+        .filter(models.EffectorAction.action_timestamp >= first)
+        .filter(models.EffectorAction.action_timestamp <= last)
+        .all() if t is not None
+    )
+    return [
+        {
+            "id": recording.id,
+            "recording_timestamp": recording.recording_timestamp,
+            "recording_end_timestamp": recording.recording_end_timestamp,
+            "recording_file_path": recording.recording_file_path,
+            "kind": _recording_kind(recording, prediction, sound_times),
+        }
+        for recording, prediction in rows
+    ]
+
+
 def get_all_recordings(db: Session):
     return db.query(models.Recording).all()
 

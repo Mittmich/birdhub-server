@@ -212,6 +212,9 @@ body {
     font-weight: 600;
 }
 .bh-pill[data-class="Pigeon"] { background: #dff7f3; color: #0b5d52; }
+.bh-pill[data-kind="sound"] { background: #e7f0fd; color: #134a9c; }
+.bh-pill[data-kind="bird"] { background: #dff7f3; color: #0b5d52; }
+.bh-pill[data-kind="motion"] { background: #eef1f5; color: var(--bh-ink-2); }
 
 .bh-alert {
     display: flex;
