@@ -2,7 +2,7 @@ import uuid
 from typing import Optional
 import datetime
 from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Form, Query
-from ..data.crud import add_recording, get_recordings
+from ..data.crud import add_prediction, add_recording, get_recordings
 from ..data.schemas import RecordingPost
 from ..data.database import get_db
 from ..data.settings import Settings, get_settings
@@ -31,6 +31,8 @@ async def post_recording(
     settings: Settings = Depends(get_settings),
     recording_timestamp: datetime.datetime = Form(...),
     recording_end_timestamp: datetime.datetime = Form(...),
+    # Review mode: pigeonator's JSON summary of what it decided.
+    review_meta: Optional[str] = Form(None),
 ):
     # check whether file is an mp4 basd on file extension
     if not file.filename.endswith(".mp4"):
@@ -41,7 +43,7 @@ async def post_recording(
     with open(file_path, "wb") as f:
         f.write(file.file.read())
     # Add the recording to the database
-    add_recording(
+    recording = add_recording(
         db,
         RecordingPost(
             recording_timestamp=recording_timestamp,
@@ -49,4 +51,6 @@ async def post_recording(
         ),
         file_path,
     )
-    return {"message": "Recording added successfully!"}
+    if review_meta:
+        add_prediction(db, recording.id, review_meta)
+    return {"message": "Recording added successfully!", "id": recording.id}

@@ -1,4 +1,4 @@
-from sqlalchemy import Column, ForeignKey, Integer, String, DateTime, Float
+from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, DateTime, Float
 
 from .database import Base
 
@@ -82,3 +82,41 @@ class PiDiagnostics(Base):
     dropped_frames = Column(Integer)
     # Anything else the device sends, as a JSON string.
     details = Column(String)
+
+
+class RecordingPrediction(Base):
+    """What pigeonator decided about a recording (review mode's review_meta)."""
+
+    __tablename__ = "recording_predictions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    recording_id = Column(Integer, ForeignKey("recordings.id"), unique=True, index=True)
+    # motion or detection: what started the recording
+    trigger = Column(String, index=True)
+    # A target-class track reached minimum_detections: the sound decision.
+    predicted_positive = Column(Boolean, index=True)
+    predicted_class = Column(String)
+    # Longest target-class track, also below consensus.
+    longest_target_track = Column(Integer)
+    minimum_detections = Column(Integer)
+    effector_actions = Column(Integer)
+    truncated = Column(Boolean)
+    model = Column(String, index=True)
+    version = Column(String)
+    device = Column(String)
+    # The whole summary as sent, for fields not in columns.
+    raw = Column(String)
+
+
+class RecordingReview(Base):
+    """A person's label for a whole recording."""
+
+    __tablename__ = "recording_reviews"
+
+    id = Column(Integer, primary_key=True, index=True)
+    recording_id = Column(Integer, ForeignKey("recordings.id"), unique=True, index=True)
+    # landed, passing, other_bird, no_bird or unsure (see app/data/performance.py)
+    label = Column(String, index=True)
+    notes = Column(String)
+    reviewer = Column(String)
+    reviewed_at = Column(DateTime)
