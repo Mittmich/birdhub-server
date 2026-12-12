@@ -321,9 +321,23 @@ details summary { cursor: pointer; }
 .bh-rec-video { display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--bh-ink); border-radius: var(--bh-radius-sm); margin-top: 10px; }
 .bh-rec-none { display: flex; align-items: center; justify-content: center; text-align: center; color: #a1a1a1; font-size: 0.875rem; padding: 16px; }
 @media (max-width: 991.98px) {
-    .bh-rec { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-    .bh-rec-player { position: static; order: -1; }
-    .bh-rec-list .bh-table-scroll { max-height: 60vh; }
+    /* The page scrolls the list; the player stays pinned under the navigation. */
+    .bh-rec { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .bh-rec-list .bh-table-scroll { max-height: none; overflow-y: visible; }
+    .bh-rec-list thead th { position: static; }
+    .bh-rec-player {
+        order: -1;
+        top: 61px;
+        z-index: 2;
+        margin: 0 calc(var(--bs-gutter-x) * -0.5) 12px;
+        padding: 8px calc(var(--bs-gutter-x) * 0.5);
+        background: var(--bh-bg);
+        border-bottom: 1px solid var(--bh-line);
+    }
+    .bh-rec-player .bh-card { border: 0; border-radius: 0; padding: 0; display: flex; flex-direction: column; }
+    .bh-rec-player .bh-card-title { order: 1; margin: 8px 0 0; }
+    .bh-rec-player .bh-facts { display: none; }
+    .bh-rec-video { margin-top: 0; max-height: 34vh; }
 }
 @media (max-width: 575.98px) {
     /* Only the mark for the type; the name stays for screen readers. */
