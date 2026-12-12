@@ -2,7 +2,7 @@ import uuid
 from typing import Optional
 import datetime
 from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Form, Query
-from ..data.crud import add_prediction, add_recording, get_recordings
+from ..data.crud import RECORDING_KINDS, add_prediction, add_recording, get_recordings_with_kind
 from ..data.schemas import RecordingPost
 from ..data.database import get_db
 from ..data.settings import Settings, get_settings
@@ -14,7 +14,10 @@ router = APIRouter()
 async def get_recordings_route(
     db=Depends(get_db),
     start_time: Optional[datetime.datetime] = None,
-    end_time: Optional[datetime.datetime]= None
+    end_time: Optional[datetime.datetime]= None,
+    # sound: the sound played; bird: a bird was confirmed, no sound; motion:
+    # review mode's motion without a confirmed bird. Several: comma-separated.
+    kind: Optional[str] = None,
     ):
     # initialize end_time to current time if not provided
     if end_time is None:
@@ -22,7 +25,14 @@ async def get_recordings_route(
         end_time = datetime.datetime.now() + datetime.timedelta(days=1)
     if start_time is None:
         start_time = datetime.datetime(1970, 1, 1)
-    return get_recordings(db, start_time, end_time)
+    recordings = get_recordings_with_kind(db, start_time, end_time)
+    if kind:
+        kinds = {k.strip() for k in kind.split(",") if k.strip()}
+        unknown = kinds - set(RECORDING_KINDS)
+        if unknown:
+            raise HTTPException(status_code=422, detail=f"kind must be among {', '.join(RECORDING_KINDS)}")
+        recordings = [r for r in recordings if r["kind"] in kinds]
+    return recordings
 
 @router.post("/recordings/", tags=["recordings"])
 async def post_recording(
