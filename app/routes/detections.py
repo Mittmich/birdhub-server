@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 from datetime import datetime, timedelta
-from typing import Optional
-from ..data.crud import add_detections, get_detections_time_range, get_all_detections, aggregate_detections_per_interval
+from typing import Literal, Optional
+from ..data.crud import add_detections, get_detections_time_range, get_all_detections, aggregate_per_interval, count_times
 from ..data.schemas import DetectionPost, DetectionGet
 from ..data.database import get_db
 
@@ -28,28 +28,30 @@ async def post_detections(detections: DetectionPost, db=Depends(get_db)):
 
 @router.get("/detections/stats/", tags=["detections"])
 async def get_detection_stats(db=Depends(get_db)):
-    """Get the number of detections in a given time range."""
-    # Get the number of detections today
-    start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-    end = datetime.now()
-    detections = get_detections_time_range(db, start, end)
-    # Get the number of detections in the last 7 days
-    start = datetime.now() - timedelta(days=7)
-    detections_7_days = get_detections_time_range(db, start, end)
-    # Get the number of detections in the last 30 days
-    start = datetime.now() - timedelta(days=30)
-    detections_30_days = get_detections_time_range(db, start, end)
-    return {
-        "today": len(detections),
-        "7_days": len(detections_7_days),
-        "30_days": len(detections_30_days),
+    """Detections, tracks (bird visits) and occasions (recordings in which the
+    sound played) today and in the last 7 and 30 days. The top-level
+    today/7_days/30_days are the detections, as before."""
+    now = datetime.now()
+    starts = {
+        "today": now.replace(hour=0, minute=0, second=0, microsecond=0),
+        "7_days": now - timedelta(days=7),
+        "30_days": now - timedelta(days=30),
     }
+    result = {}
+    for count in ("detections", "tracks", "occasions"):
+        times = count_times(db, count, starts["30_days"], now)
+        result[count] = {name: sum(1 for t in times if t >= start) for name, start in starts.items()}
+    return {**result["detections"], "tracks": result["tracks"], "occasions": result["occasions"]}
+
 
 @router.get("/detections/aggregates/", tags=["detections"])
 async def get_detections_per_interval(
-    start: datetime, end: datetime, interval: str, db=Depends(get_db)
+    start: datetime,
+    end: datetime,
+    interval: str,
+    count: Literal["detections", "tracks", "occasions"] = "detections",
+    db=Depends(get_db),
 ):
-    """Get the number of detections per interval in a given time range."""
-    results = aggregate_detections_per_interval(db, start, end, interval)
+    """The number of detections, tracks or occasions per interval in a time range."""
+    results = aggregate_per_interval(db, count, start, end, interval)
     return [{"timestamp": result[0], "count": result[1]} for result in results]
-    

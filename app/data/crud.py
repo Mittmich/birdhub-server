@@ -156,6 +156,7 @@ def add_detections(db: Session, detections: list[schemas.SingleDetectionPost]):
             detected_class=detection.detected_class,
             detection_timestamp=detection.detection_timestamp,
             confidence=detection.confidence,
+            track_uuid=detection.track_uuid,
         )
 
         db.add(db_detection)
@@ -249,6 +250,66 @@ def aggregate_detections_per_interval(
         .all()
     )
 
+
+
+# Detections sent before pigeonator reported tracks have no track_uuid: a run
+# of detections of one class without a longer gap than this counts as one
+# track (pigeonator then sent consensus detections about every 0.1 s).
+LEGACY_TRACK_GAP = datetime.timedelta(seconds=30)
+COUNTS = ("detections", "tracks", "occasions")
+
+
+def track_start_times(detections) -> list[datetime.datetime]:
+    """When each track starts, oldest first: one per track_uuid, and one per
+    run of untracked detections of a class (see LEGACY_TRACK_GAP)."""
+    starts = []
+    seen_uuids = set()
+    last_untracked = {}
+    for detection in sorted(detections, key=lambda d: d.detection_timestamp):
+        timestamp = detection.detection_timestamp
+        if detection.track_uuid:
+            if detection.track_uuid not in seen_uuids:
+                seen_uuids.add(detection.track_uuid)
+                starts.append(timestamp)
+            continue
+        cls = (detection.detected_class or "").lower()
+        previous = last_untracked.get(cls)
+        if previous is None or timestamp - previous > LEGACY_TRACK_GAP:
+            starts.append(timestamp)
+        last_untracked[cls] = timestamp
+    return starts
+
+
+def occasion_times(db: Session, start_time, end_time) -> list[datetime.datetime]:
+    """Start of each recording in which the sound played, oldest first."""
+    return sorted(
+        r["recording_timestamp"]
+        for r in get_recordings_with_kind(db, start_time, end_time)
+        if r["kind"] == "sound"
+    )
+
+
+def count_times(db: Session, count: str, start_time, end_time) -> list[datetime.datetime]:
+    """One timestamp per counted thing: detection, track (daytime, as the
+    detections) or occasion (a recording with the sound)."""
+    if count == "occasions":
+        return occasion_times(db, start_time, end_time)
+    detections = get_detections_time_range(db, start_time, end_time)
+    if count == "tracks":
+        return track_start_times(detections)
+    return sorted(d.detection_timestamp for d in detections)
+
+
+def aggregate_per_interval(db: Session, count: str, start_time, end_time, interval: str):
+    """(period, count) for each period with something in it, oldest first."""
+    if count == "detections":
+        return aggregate_detections_per_interval(db, start_time, end_time, interval)
+    date_format = _get_date_format_string(interval)
+    counts = {}
+    for timestamp in count_times(db, count, start_time, end_time):
+        period = timestamp.strftime(date_format)
+        counts[period] = counts.get(period, 0) + 1
+    return sorted(counts.items())
 
 def get_all_detections(db: Session):
     return db.query(models.Detection).all()
