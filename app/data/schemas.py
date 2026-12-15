@@ -14,6 +14,7 @@ class SingleDetectionPost(BaseModel):
     detected_class: str
     detection_timestamp: datetime
     confidence: float
+    track_uuid: Optional[str] = Field(None, max_length=64)
 
 
 class DetectionPost(BaseModel):

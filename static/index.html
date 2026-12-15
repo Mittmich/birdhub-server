@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Overview · BirdHub</title>
     <!--#include virtual="/include_bootstrap.html" -->
-    <script src="/functions.js?v=2"></script>
+    <script src="/functions.js?v=3"></script>
 </head>
 
 <body>
@@ -15,35 +15,38 @@
         <div class="bh-page-head">
             <div>
                 <h1>Overview</h1>
-                <p>Birds the pigeonator camera has detected.</p>
+                <p>Birds the pigeonator camera has tracked, and the occasions on which the sound played.</p>
             </div>
         </div>
 
         <div class="bh-stats">
             <div class="bh-card bh-stat">
                 <div class="bh-stat-label">Today</div>
-                <div class="bh-stat-value" id="stat-today">–</div>
+                <div class="bh-stat-value" id="tracks-today">–</div>
+                <div class="bh-stat-note"><span id="tracks-unit-today">tracks</span> · <span id="occasions-today">–</span></div>
             </div>
             <div class="bh-card bh-stat">
                 <div class="bh-stat-label">Last 7 days</div>
-                <div class="bh-stat-value" id="stat-7">–</div>
+                <div class="bh-stat-value" id="tracks-7_days">–</div>
+                <div class="bh-stat-note"><span id="tracks-unit-7_days">tracks</span> · <span id="occasions-7_days">–</span></div>
             </div>
             <div class="bh-card bh-stat">
                 <div class="bh-stat-label">Last 30 days</div>
-                <div class="bh-stat-value" id="stat-30">–</div>
+                <div class="bh-stat-value" id="tracks-30_days">–</div>
+                <div class="bh-stat-note"><span id="tracks-unit-30_days">tracks</span> · <span id="occasions-30_days">–</span></div>
             </div>
         </div>
 
         <div class="row g-3 mt-1">
             <div class="col-lg-6">
                 <section class="bh-card bh-card-pad h-100">
-                    <h2 class="bh-card-title">Detections per day</h2>
+                    <h2 class="bh-card-title">Bird tracks per day</h2>
                     <p class="bh-card-sub">Last two weeks</p>
                     <div class="bh-chart mt-3" id="detection-two-weeks"></div>
                     <details class="mt-2 small">
                         <summary class="text-secondary">Show as a table</summary>
                         <table class="bh-table mt-2" id="table-two-weeks">
-                            <thead><tr><th>Day</th><th class="num">Detections</th></tr></thead>
+                            <thead><tr><th>Day</th><th class="num">Tracks</th></tr></thead>
                             <tbody></tbody>
                         </table>
                     </details>
@@ -51,25 +54,31 @@
             </div>
             <div class="col-lg-6">
                 <section class="bh-card bh-card-pad h-100">
-                    <h2 class="bh-card-title">Detections per month</h2>
+                    <h2 class="bh-card-title">Bird tracks per month</h2>
                     <p class="bh-card-sub">Last six months</p>
                     <div class="bh-chart mt-3" id="detection-six-months"></div>
                     <details class="mt-2 small">
                         <summary class="text-secondary">Show as a table</summary>
                         <table class="bh-table mt-2" id="table-six-months">
-                            <thead><tr><th>Month</th><th class="num">Detections</th></tr></thead>
+                            <thead><tr><th>Month</th><th class="num">Tracks</th></tr></thead>
                             <tbody></tbody>
                         </table>
                     </details>
                 </section>
             </div>
         </div>
+        <p class="bh-stat-note mt-3">Before 15 Dec 2026 the camera did not report tracks: there, detections of one
+            class without a gap of more than 30 seconds count as one track.</p>
     </main>
     <script>
+        // A track is one bird's visit; "with sound": recordings in which the sound played.
         bhJson("/api/detections/stats/").then(data => {
-            document.getElementById("stat-today").textContent = data.today;
-            document.getElementById("stat-7").textContent = data["7_days"];
-            document.getElementById("stat-30").textContent = data["30_days"];
+            for (const key of ["today", "7_days", "30_days"]) {
+                const tracks = data.tracks[key], occasions = data.occasions[key];
+                document.getElementById(`tracks-${key}`).textContent = tracks;
+                document.getElementById(`tracks-unit-${key}`).textContent = tracks === 1 ? "track" : "tracks";
+                document.getElementById(`occasions-${key}`).textContent = `${occasions} with sound`;
+            }
         }).catch(() => {});
         drawTwoWeekGraph(document.getElementById("detection-two-weeks"), "#table-two-weeks");
         drawSixMonthsGraph(document.getElementById("detection-six-months"), "#table-six-months");

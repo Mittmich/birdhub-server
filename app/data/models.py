@@ -12,6 +12,9 @@ class Detection(Base):
     detected_class = Column(String, index=True)
     detection_timestamp = Column(DateTime, index=True)
     confidence = Column(Float)
+    # The pigeonator track the detection belongs to (one bird's visit);
+    # empty for detections sent before tracks were reported.
+    track_uuid = Column(String, index=True, nullable=True)
     # add many to one relationship with recorindg model
     recording_id = Column(Integer, ForeignKey("recordings.id"))
 

@@ -1,4 +1,4 @@
-// Overview page: detection counts per day and per month.
+// Overview page: bird tracks per day and per month.
 
 // Every day (or month) from start to end, with 0 where nothing was detected.
 function fillPeriods(data, start, end, interval) {
@@ -61,7 +61,8 @@ function drawBarChart(container, periods, options) {
             const left = (margin.left + x(d.date) + x.bandwidth() / 2) * scale;
             tooltip.html("").style("opacity", 1);
             tooltip.append("div").style("font-weight", 600).text(options.tooltipFormat(d.date));
-            tooltip.append("div").text(`${d.count} ${d.count === 1 ? "detection" : "detections"}`);
+            const [one, many] = options.unit || ["detection", "detections"];
+            tooltip.append("div").text(`${d.count} ${d.count === 1 ? one : many}`);
             const tipWidth = tooltip.node().offsetWidth;
             tooltip.style("left", `${Math.min(Math.max(left - tipWidth / 2, 0), container.clientWidth - tipWidth)}px`)
                 .style("top", `${(margin.top + y(d.count)) * scale - tooltip.node().offsetHeight - 8}px`);
@@ -82,17 +83,17 @@ function drawBarChart(container, periods, options) {
     }
 }
 
-async function drawDetectionChart(container, { interval, start, end, ...options }) {
+async function drawDetectionChart(container, { interval, start, end, count = "detections", ...options }) {
     const day = d3.timeFormat("%Y-%m-%d");
     // The API reads the dates as midnight; ask up to tomorrow to include today.
     const until = d3.timeDay.offset(d3.timeDay.floor(end), 1);
     try {
-        const data = await bhJson(`/api/detections/aggregates/?start=${day(start)}&end=${day(until)}&interval=${interval}`);
+        const data = await bhJson(`/api/detections/aggregates/?start=${day(start)}&end=${day(until)}&interval=${interval}&count=${count}`);
         const periods = fillPeriods(data, start, end, interval);
         bhResponsive(container, width => drawBarChart(container, periods, { ...options, width }));
     } catch (error) {
         if (error.message !== "signed out") {
-            container.innerHTML = '<p class="bh-empty">Could not load detections.</p>';
+            container.innerHTML = '<p class="bh-empty">Could not load the counts.</p>';
         }
     }
 }
@@ -102,7 +103,8 @@ function drawTwoWeekGraph(container, table) {
     const start = d3.timeDay.offset(d3.timeDay.floor(end), -13);
     return drawDetectionChart(container, {
         interval: "day", start, end, table, maxLabels: 7, labelWidth: 64,
-        label: "Detections per day over the last two weeks",
+        count: "tracks", unit: ["track", "tracks"],
+        label: "Bird tracks per day over the last two weeks",
         tickFormat: d3.timeFormat("%-d %b"),
         tooltipFormat: d3.timeFormat("%a %-d %b"),
     });
@@ -113,7 +115,8 @@ function drawSixMonthsGraph(container, table) {
     const start = d3.timeMonth.offset(d3.timeMonth.floor(end), -5);
     return drawDetectionChart(container, {
         interval: "month", start, end, table, maxLabels: 6, labelWidth: 40,
-        label: "Detections per month over the last six months",
+        count: "tracks", unit: ["track", "tracks"],
+        label: "Bird tracks per month over the last six months",
         tickFormat: d3.timeFormat("%b"),
         tooltipFormat: d3.timeFormat("%B %Y"),
     });
